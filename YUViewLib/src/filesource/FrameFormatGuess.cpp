@@ -231,6 +231,96 @@ GuessedFrameFormat guessFrameFormat(const FileInfoForGuess &fileInfo)
       result.dataLayout = guessIsPackedFromName(nameLower);
   }
 
+  // If we found a frame size but not a bit depth, try to infer bit depth from file size.
+  // This helps to auto-select common YUV formats when only filename/size information is available.
+  // Additionally, if the filename contains ffmpeg-like format indicators such as
+  // "yuv420p", "yuv422p", or "yuv444p", prefer planar layout and try to extract
+  // an explicit bit-depth suffix (e.g. "yuv420p10").
+  for (auto const &name : {fileInfo.filename, fileInfo.parentFolderName})
+  {
+    const auto nameLower = functions::toLower(name);
+    std::smatch m;
+    const std::regex ffmpegYuvRe("yuv(420|422|444)p([0-9]{1,2})?");
+    if (std::regex_search(nameLower, m, ffmpegYuvRe))
+    {
+      // Indicate planar layout
+      result.dataLayout = video::DataLayout::Planar;
+      // If a bit-depth suffix exists, use it
+      if (m.size() >= 3 && m[2].matched)
+      {
+        if (const auto bd = toUnsigned(m[2].str()))
+          result.bitDepth = *bd;
+      }
+      break;
+    }
+  }
+
+  // Detect NV-style semi-planar formats (nv12, nv21, nv24) and prefer packed/semi-planar
+  for (auto const &name : {fileInfo.filename, fileInfo.parentFolderName})
+  {
+    const auto nameLower = functions::toLower(name);
+    std::smatch m;
+    const std::regex nvRe("nv(12|21|24)([0-9]{1,2})?");
+    if (std::regex_search(nameLower, m, nvRe))
+    {
+      // Mark as packed/semi-planar to bias detection towards NV formats
+      result.dataLayout = video::DataLayout::Packed;
+      // If a bit-depth suffix exists (e.g., nv1210), use it
+      if (m.size() >= 3 && m[2].matched)
+      {
+        if (const auto bd = toUnsigned(m[2].str()))
+          result.bitDepth = *bd;
+      }
+      break;
+    }
+  }
+
+  if (result.frameSize && !result.bitDepth && fileInfo.fileSize)
+  {
+    const auto width = result.frameSize->width;
+    const auto height = result.frameSize->height;
+    const auto fileSize = *fileInfo.fileSize;
+
+    // Helper to compute bytes per frame for common planar subsamplings
+    auto bytesPerFrameFor = [&](int subsamplingCode, unsigned bitDepth)->int64_t
+    {
+      // subsamplingCode: 420 -> 3/2, 422 -> 2, 444 -> 3, 400 -> 1
+      int64_t bytesPerSample = (bitDepth > 8) ? 2 : 1;
+      if (subsamplingCode == 420)
+        return (int64_t)width * (int64_t)height * 3 / 2 * bytesPerSample;
+      if (subsamplingCode == 422)
+        return (int64_t)width * (int64_t)height * 2 * bytesPerSample;
+      if (subsamplingCode == 444)
+        return (int64_t)width * (int64_t)height * 3 * bytesPerSample;
+      if (subsamplingCode == 400)
+        return (int64_t)width * (int64_t)height * bytesPerSample;
+      return -1;
+    };
+
+    const std::vector<unsigned> bitDepthCandidates = {8u, 10u, 12u, 14u, 16u};
+    const std::vector<int> subsamplingCandidates = {420, 422, 444, 400};
+
+    std::optional<unsigned> pickedBitDepth;
+
+    for (auto bd : bitDepthCandidates)
+    {
+      for (auto sub : subsamplingCandidates)
+      {
+        const auto bpf = bytesPerFrameFor(sub, bd);
+        if (bpf > 0 && fileSize % bpf == 0)
+        {
+          pickedBitDepth = bd;
+          break;
+        }
+      }
+      if (pickedBitDepth)
+        break;
+    }
+
+    if (pickedBitDepth)
+      result.bitDepth = *pickedBitDepth;
+  }
+
   return result;
 }
 

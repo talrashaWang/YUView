@@ -180,7 +180,8 @@ void FileSource::clearFileCache()
       CreateFile(file, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
   CloseHandle(hFile);
 
-  this->srcFile.setFileName(this->fullFilePath);
+  QString qstr = QString::fromStdString(this->fullFilePath.string());
+  this->srcFile.setFileName(qstr);
   this->srcFile.open(QIODevice::ReadOnly);
 #endif
 }

@@ -17,6 +17,7 @@ QToolTip
 QWidget
 {
     /* The default values for all widgets */
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
     color: #activeColor;
     background-color: #backgroundColor;
     /*selection-background-color:#DBA800;*/

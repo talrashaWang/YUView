@@ -187,12 +187,19 @@ PixelFormatYUV testFormatFromSizeAndNamePacked(const std::string            &nam
   }
 
   const auto bitDepthList = getDetectionBitDepthList(guessedFrameFormat.bitDepth);
+  const auto hasExplicitPackedHint =
+      guessedFrameFormat.dataLayout == DataLayout::Packed ||
+      name.find("packed") != std::string::npos;
 
   for (const auto subsampling : getDetectionSubsamplingList(detectedSubsampling, true))
   {
     const auto packingTypes = getSupportedPackingFormats(subsampling);
     for (auto packing : packingTypes)
     {
+      const auto ambiguousPackedToken = packing == PackingOrder::YUV || packing == PackingOrder::YVU;
+      if (ambiguousPackedToken && !hasExplicitPackedHint)
+        continue;
+
       for (auto bitDepth : bitDepthList)
       {
         auto endiannessList = std::vector<std::string>({"le"});
@@ -295,7 +302,7 @@ checkFFmpegPixelFormatNames(const std::string        &name,
 
   const auto subsampling = findSubsamplingTypeIndicatorInName(name);
 
-  const auto checkPackedFormatsFirst = (guessedFrameFormat.dataLayout == DataLayout::Packed);
+  const auto checkPackedFormatsFirst = (guessedFrameFormat.dataLayout == DataLayout::Planar);
   if (checkPackedFormatsFirst)
   {
     if (const auto fmt = testFormatFromSizeAndNamePacked(

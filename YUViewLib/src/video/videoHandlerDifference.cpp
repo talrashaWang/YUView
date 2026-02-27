@@ -457,6 +457,7 @@ bool videoHandlerDifference::hierarchicalPositionYUV(int                        
   const int h_in = frameSize.height;
 
   // Get subsampling modes (they are identical for both inputs and the output)
+  const bool hasChroma = (diffYUVFormat.getSubsampling() != yuv::Subsampling::YUV_400);
   const int subH = diffYUVFormat.getSubsamplingHor();
   const int subV = diffYUVFormat.getSubsamplingVer();
 
@@ -469,7 +470,7 @@ bool videoHandlerDifference::hierarchicalPositionYUV(int                        
 
   // Get pointers to the inputs
   const int componentSizeLuma_In   = w_in * h_in;
-  const int componentSizeChroma_In = (w_in / subH) * (h_in / subV);
+  const int componentSizeChroma_In = hasChroma ? (w_in / subH) * (h_in / subV) : 0;
   const int nrBytesLumaPlane_In    = bps_in > 8 ? 2 * componentSizeLuma_In : componentSizeLuma_In;
   const int nrBytesChromaPlane_In =
     bps_in > 8 ? 2 * componentSizeChroma_In : componentSizeChroma_In;
@@ -477,25 +478,35 @@ bool videoHandlerDifference::hierarchicalPositionYUV(int                        
 
   // Calculate Luma sample difference
   const int stride_in = bps_in > 8 ? w_in * 2 : w_in; // How many bytes to the next y line?
-  const int strideC_in =
-    w_in / subH * (bps_in > 8 ? 2 : 1); // How many bytes to the next U/V y line
+  const int strideC_in = hasChroma
+                             ? w_in / subH * (bps_in > 8 ? 2 : 1)
+                             : 0; // How many bytes to the next U/V y line
 
   if (blockSize == 4)
   {
     const unsigned char *srcY1 = (unsigned char *)diffYUV.data();
-    const unsigned char *srcU1 = (diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUV ||
-                                  diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUVA)
-                                   ? srcY1 + nrBytesLumaPlane_In
-                                   : srcY1 + nrBytesLumaPlane_In + nrBytesChromaPlane_In;
-    const unsigned char *srcV1 = (diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUV ||
-                                  diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUVA)
-                                   ? srcY1 + nrBytesLumaPlane_In + nrBytesChromaPlane_In
-                                   : srcY1 + nrBytesLumaPlane_In;
+    const unsigned char *srcU1 =
+      hasChroma
+        ? ((diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUV ||
+            diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUVA)
+             ? srcY1 + nrBytesLumaPlane_In
+             : srcY1 + nrBytesLumaPlane_In + nrBytesChromaPlane_In)
+        : nullptr;
+    const unsigned char *srcV1 =
+      hasChroma
+        ? ((diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUV ||
+            diffYUVFormat.getPlaneOrder() == yuv::PlaneOrder::YUVA)
+             ? srcY1 + nrBytesLumaPlane_In + nrBytesChromaPlane_In
+             : srcY1 + nrBytesLumaPlane_In)
+        : nullptr;
 
     // adjust source pointer according to block position
     srcY1 += y * stride_in;
-    srcU1 += y / subV * strideC_in;
-    srcV1 += y / subV * strideC_in;
+    if (hasChroma)
+    {
+      srcU1 += y / subV * strideC_in;
+      srcV1 += y / subV * strideC_in;
+    }
 
     // Check for a difference
     for (int subY = y; subY < y + 4; subY++)
@@ -513,7 +524,7 @@ bool videoHandlerDifference::hierarchicalPositionYUV(int                        
         }
 
         // is this a position at which we have a chroma sample?
-        if (subX % subH == 0 && subY % subV == 0 && subX * subV < w_in)
+        if (hasChroma && subX % subH == 0 && subY % subV == 0 && subX * subV < w_in)
         {
           int valU1 = getValueFromSource(srcU1, subX, bps_in, bigEndian);
           int valV1 = getValueFromSource(srcV1, subX, bps_in, bigEndian);
@@ -530,7 +541,7 @@ bool videoHandlerDifference::hierarchicalPositionYUV(int                        
       srcY1 += stride_in;
 
       // is this a position at which we have a chroma line?
-      if (subY % subV == 0)
+      if (hasChroma && subY % subV == 0)
       {
         // Goto the next y line
         srcU1 += strideC_in;

@@ -265,10 +265,12 @@ checkSpecificFileExtensions(const GuessedFrameFormat &guessedFrameFormat,
   return {};
 }
 
-std::optional<PixelFormatYUV> checForNVIndicator(const std::string_view             name,
-                                                 const Size                        &frameSize,
+std::optional<PixelFormatYUV> checForNVIndicator(const std::string_view        name,
+                                                 const GuessedFrameFormat      &guessedFrameFormat,
                                                  const std::optional<std::int64_t> &fileSize)
 {
+  const auto frameSize = *guessedFrameFormat.frameSize;
+
   if (name.find("nv12") != std::string::npos)
   {
     // This should be a 8 bit semi-planar yuv 4:2:0 file with interleaved UV components and YYYYUV
@@ -287,6 +289,31 @@ std::optional<PixelFormatYUV> checForNVIndicator(const std::string_view         
       return fmt;
   }
 
+  // Semi-planar naming often found in raw dumps (e.g. 422SP / 420SP)
+  for (const auto bitDepth : getDetectionBitDepthList(guessedFrameFormat.bitDepth))
+  {
+    if (name.find("422sp") != std::string::npos)
+    {
+      const auto fmt = PixelFormatYUV(Subsampling::YUV_422, bitDepth, PlaneOrder::YUV, false, {}, true);
+      if (doesPixelFormatMatchFileSize(fmt, frameSize, fileSize))
+        return fmt;
+    }
+
+    if (name.find("420sp") != std::string::npos)
+    {
+      const auto fmt = PixelFormatYUV(Subsampling::YUV_420, bitDepth, PlaneOrder::YUV, false, {}, true);
+      if (doesPixelFormatMatchFileSize(fmt, frameSize, fileSize))
+        return fmt;
+    }
+
+    if (name.find("444sp") != std::string::npos)
+    {
+      const auto fmt = PixelFormatYUV(Subsampling::YUV_444, bitDepth, PlaneOrder::YUV, false, {}, true);
+      if (doesPixelFormatMatchFileSize(fmt, frameSize, fileSize))
+        return fmt;
+    }
+  }
+
   return {};
 }
 
@@ -302,13 +329,13 @@ checkFFmpegPixelFormatNames(const std::string        &name,
 
   const auto subsampling = findSubsamplingTypeIndicatorInName(name);
 
-  const auto checkPackedFormatsFirst = (guessedFrameFormat.dataLayout == DataLayout::Planar);
+  const auto checkPackedFormatsFirst = (guessedFrameFormat.dataLayout == DataLayout::Packed);
   if (checkPackedFormatsFirst)
   {
     if (const auto fmt = testFormatFromSizeAndNamePacked(
             name, guessedFrameFormat, subsampling, fileInfo.fileSize))
       return fmt;
-    if (const auto fmt = testFormatFromSizeAndNamePlanar(
+    else if (const auto fmt = testFormatFromSizeAndNamePlanar(
             name, guessedFrameFormat, subsampling, fileInfo.fileSize))
       return fmt;
   }
@@ -317,7 +344,7 @@ checkFFmpegPixelFormatNames(const std::string        &name,
     if (const auto fmt = testFormatFromSizeAndNamePlanar(
             name, guessedFrameFormat, subsampling, fileInfo.fileSize))
       return fmt;
-    if (const auto fmt = testFormatFromSizeAndNamePacked(
+    else if (const auto fmt = testFormatFromSizeAndNamePacked(
             name, guessedFrameFormat, subsampling, fileInfo.fileSize))
       return fmt;
   }
@@ -417,7 +444,7 @@ PixelFormatYUV guessPixelFormatFromSizeAndName(const GuessedFrameFormat &guessed
        {functions::toLower(fileInfo.filename), functions::toLower(fileInfo.parentFolderName)})
   {
     if (const auto pixelFormat =
-            checForNVIndicator(name, *guessedFrameFormat.frameSize, fileInfo.fileSize))
+        checForNVIndicator(name, guessedFrameFormat, fileInfo.fileSize))
       return *pixelFormat;
 
     if (const auto pixelFormat = checkFFmpegPixelFormatNames(name, guessedFrameFormat, fileInfo))

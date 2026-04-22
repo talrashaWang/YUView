@@ -32,6 +32,8 @@
 
 #include "ConversionRGB.h"
 
+#include <cmath>
+
 #include <video/LimitedRangeToFullRange.h>
 
 #include "ConversionFunctions.h"
@@ -47,6 +49,29 @@ using UintValueType =
   typename std::conditional_t<bitDepth == 8,
                               uint8_t *,
                               std::conditional_t<bitDepth == 16, uint16_t *, uint32_t *>>;
+
+template <int bitDepth, typename T> T swapBytesEndianess(const T &val)
+{
+  if (bitDepth <= 8)
+    return val;
+  if (bitDepth <= 16)
+    return ((val & 0xff) << 8) | ((val & 0xff00) >> 8);
+  if (bitDepth <= 32)
+    return ((val & 0xff) << 24) | ((val & 0xff00) << 8) | ((val & 0xff0000) >> 8) |
+           ((val & 0xff000000) >> 24);
+};
+
+inline int applyGamma8Bit(const int value, const double gamma)
+{
+  if (gamma == 1.0)
+    return value;
+  if (value <= 0)
+    return 0;
+  if (value >= 255)
+    return 255;
+
+  return int(std::pow(double(value) / 255.0, gamma) * 255.0);
+}
 
 int getOffsetToFirstByteOfComponent(const Channel         channel,
                                     const PixelFormatRGB &pixelFormat,
@@ -116,6 +141,7 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
                       const Size            frameSize,
                       const bool            componentInvert[4],
                       const int             componentScale[4],
+                      const double          gamma,
                       const bool            limitedRange,
                       const bool            outputHasAlpha,
                       const bool            premultiplyAlpha)
@@ -169,6 +195,10 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
       valB = LimitedRangeToFullRange.at(valB);
       // No limited range for alpha
     }
+
+    valR = applyGamma8Bit(valR, gamma);
+    valG = applyGamma8Bit(valG, gamma);
+    valB = applyGamma8Bit(valB, gamma);
 
     int valA = 255;
     if (setAlpha)
@@ -245,6 +275,7 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
                            const Size            frameSize,
                            const Channel         displayChannel,
                            const int             scale,
+                           const double          gamma,
                            const bool            invert,
                            const bool            limitedRange)
 {
@@ -272,6 +303,7 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
       val = 255 - val;
     if (limitedRange)
       val = LimitedRangeToFullRange.at(val);
+    val = applyGamma8Bit(val, gamma);
 
     targetBuffer[0] = val;
     targetBuffer[1] = val;
@@ -336,6 +368,7 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                            const Size            frameSize,
                            const bool            componentInvert[4],
                            const int             componentScale[4],
+                           const double          gamma,
                            const bool            limitedRange,
                            const bool            outputHasAlpha,
                            const bool            premultiplyAlpha)
@@ -357,6 +390,7 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                         frameSize,
                         componentInvert,
                         componentScale,
+                        gamma,
                         limitedRange,
                         outputHasAlpha,
                         premultiplyAlpha);
@@ -367,6 +401,7 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                          frameSize,
                          componentInvert,
                          componentScale,
+                         gamma,
                          limitedRange,
                          outputHasAlpha,
                          premultiplyAlpha);
@@ -377,6 +412,7 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                          frameSize,
                          componentInvert,
                          componentScale,
+                         gamma,
                          limitedRange,
                          outputHasAlpha,
                          premultiplyAlpha);
@@ -390,6 +426,7 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                                             const Size            frameSize,
                                             const Channel         displayChannel,
                                             const int             scale,
+                                            const double          gamma,
                                             const bool            invert,
                                             const bool            limitedRange)
 {
@@ -413,6 +450,7 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                              frameSize,
                              displayChannel,
                              scale,
+                             gamma,
                              invert,
                              limitedRange);
   else if (bitsPerComponent <= 16)
@@ -422,6 +460,7 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                               frameSize,
                               displayChannel,
                               scale,
+                              gamma,
                               invert,
                               limitedRange);
   else if (bitsPerComponent <= 32)
@@ -431,6 +470,7 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                               frameSize,
                               displayChannel,
                               scale,
+                              gamma,
                               invert,
                               limitedRange);
   else

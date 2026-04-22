@@ -295,6 +295,10 @@ QLayout *videoHandlerRGB::createVideoHandlerControls(bool isSizeFixed)
   ui.BScaleSpinBox->setMaximum(1000);
   ui.AScaleSpinBox->setValue(componentScale[3]);
   ui.AScaleSpinBox->setMaximum(1000);
+  ui.gammaSpinBox->setDecimals(4);
+  ui.gammaSpinBox->setRange(0.01, 100.0);
+  ui.gammaSpinBox->setSingleStep(0.1);
+  ui.gammaSpinBox->setValue(this->gamma);
 
   ui.RInvertCheckBox->setChecked(this->componentInvert[0]);
   ui.GInvertCheckBox->setChecked(this->componentInvert[1]);
@@ -316,6 +320,10 @@ QLayout *videoHandlerRGB::createVideoHandlerControls(bool isSizeFixed)
             QOverload<int>::of(&QSpinBox::valueChanged),
             this,
             &videoHandlerRGB::slotDisplayOptionsChanged);
+    connect(ui.gammaSpinBox,
+      QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+      this,
+      &videoHandlerRGB::slotDisplayOptionsChanged);
   for (auto checkBox : {ui.RInvertCheckBox,
                         ui.GInvertCheckBox,
                         ui.BInvertCheckBox,
@@ -349,6 +357,7 @@ void videoHandlerRGB::slotDisplayOptionsChanged()
   componentScale[1]  = ui.GScaleSpinBox->value();
   componentScale[2]  = ui.BScaleSpinBox->value();
   componentScale[3]  = ui.AScaleSpinBox->value();
+  gamma              = ui.gammaSpinBox->value();
   componentInvert[0] = ui.RInvertCheckBox->isChecked();
   componentInvert[1] = ui.GInvertCheckBox->isChecked();
   componentInvert[2] = ui.BInvertCheckBox->isChecked();
@@ -375,6 +384,7 @@ void videoHandlerRGB::updateControlsForNewPixelFormat()
   ui.GScaleSpinBox->setEnabled(valid);
   ui.BScaleSpinBox->setEnabled(valid);
   ui.AScaleSpinBox->setEnabled(validAndAlpha);
+  ui.gammaSpinBox->setEnabled(valid);
   ui.RInvertCheckBox->setEnabled(valid);
   ui.GInvertCheckBox->setEnabled(valid);
   ui.BInvertCheckBox->setEnabled(valid);
@@ -509,6 +519,7 @@ void videoHandlerRGB::savePlaylist(YUViewDomElement &element) const
   element.appendProperiteChild("scale.G", QString::number(this->componentScale[1]));
   element.appendProperiteChild("scale.B", QString::number(this->componentScale[2]));
   element.appendProperiteChild("scale.A", QString::number(this->componentScale[3]));
+  element.appendProperiteChild("gamma", QString::number(this->gamma, 'g', 15));
 
   element.appendProperiteChild("invert.R", std::to_string(this->componentInvert[0]));
   element.appendProperiteChild("invert.G", std::to_string(this->componentInvert[1]));
@@ -540,6 +551,9 @@ void videoHandlerRGB::loadPlaylist(const YUViewDomElement &element)
   auto scaleA = element.findChildValue("scale.A");
   if (!scaleA.isEmpty())
     this->componentScale[3] = scaleA.toInt();
+  auto gamma = element.findChildValue("gamma");
+  if (!gamma.isEmpty())
+    this->gamma = gamma.toDouble();
 
   this->componentInvert[0] = (element.findChildValue("invert.R") == "True");
   this->componentInvert[1] = (element.findChildValue("invert.G") == "True");
@@ -695,6 +709,7 @@ void videoHandlerRGB::convertSourceToRGBA32Bit(const QByteArray &sourceBuffer,
                           this->frameSize,
                           this->componentInvert,
                           this->componentScale,
+                          this->gamma,
                           this->limitedRange,
                           convertAlpha,
                           premultiplyAlpha);
@@ -708,6 +723,7 @@ void videoHandlerRGB::convertSourceToRGBA32Bit(const QByteArray &sourceBuffer,
     const auto displayIndex = displayIndexMap[this->componentDisplayMode];
 
     const auto scale  = this->componentScale[displayIndex];
+    const auto gamma  = displayIndex < 3 ? this->gamma : 1.0;
     const auto invert = this->componentInvert[displayIndex];
 
     auto componentToChannel = std::map<ComponentDisplayMode, rgb::Channel>(
@@ -723,6 +739,7 @@ void videoHandlerRGB::convertSourceToRGBA32Bit(const QByteArray &sourceBuffer,
                                            this->frameSize,
                                            displayChannel,
                                            scale,
+                                           gamma,
                                            invert,
                                            this->limitedRange);
   }

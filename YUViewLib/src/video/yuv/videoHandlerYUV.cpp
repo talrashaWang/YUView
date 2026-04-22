@@ -570,6 +570,19 @@ inline int clip8Bit(int val)
   return val;
 }
 
+inline int applyGammaToSample(const int value, const double gamma, const int clipMax)
+{
+  if (gamma == 1.0)
+    return value;
+  if (value <= 0)
+    return 0;
+  if (value >= clipMax)
+    return clipMax;
+
+  const auto normalized = double(value) / double(clipMax);
+  return int(std::pow(normalized, gamma) * clipMax);
+}
+
 /* Apply the given transformation to the YUV sample. If invert is true, the sample is inverted at
  * the value defined by offset. If the scale is greater one, the values will be amplified relative
  * to the offset value. The input can be 8 to 16 bit. The output will be of the same bit depth. The
@@ -579,7 +592,8 @@ inline int transformYUV(const bool         invert,
                         const double       scale,
                         const int          offset,
                         const unsigned int value,
-                        const int          clipMax)
+                        const int          clipMax,
+                        const double       gamma = 1.0)
 {
   double newValue = value;
   if (invert)
@@ -593,7 +607,7 @@ inline int transformYUV(const bool         invert,
   if (newValue > clipMax)
     newValue = clipMax;
 
-  return int(newValue);
+  return applyGammaToSample(int(newValue), gamma, clipMax);
 }
 
 inline void convertYUVToRGB8Bit(const unsigned int valY,
@@ -702,7 +716,7 @@ inline void YUVPlaneToRGBMonochrome_444(const int            componentSize,
   {
     int newVal = getValueFromSource(src, i * inValSkip, bps, bigEndian);
     if (applyMath)
-      newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax);
+      newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax, math.gamma);
 
     if (shiftTo8Bit > 0)
       newVal = clip8Bit(newVal >> shiftTo8Bit);
@@ -735,7 +749,7 @@ inline void YUVPlaneToRGBMonochrome_422(const int            componentSize,
   {
     int newVal = getValueFromSource(src, i * inValSkip, bps, bigEndian);
     if (applyMath)
-      newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax);
+      newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax, math.gamma);
 
     if (shiftTo8Bit > 0)
       newVal = clip8Bit(newVal >> shiftTo8Bit);
@@ -773,7 +787,7 @@ inline void YUVPlaneToRGBMonochrome_420(const int            w,
       const int srcIdx = y * (w / 2) + x;
       int       newVal = getValueFromSource(src, srcIdx * inValSkip, bps, bigEndian);
       if (applyMath)
-        newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax);
+        newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax, math.gamma);
 
       if (shiftTo8Bit > 0)
         newVal = clip8Bit(newVal >> shiftTo8Bit);
@@ -821,7 +835,7 @@ inline void YUVPlaneToRGBMonochrome_440(const int            w,
       const int srcIdx = y * w + x;
       int       newVal = getValueFromSource(src, srcIdx * inValSkip, bps, bigEndian);
       if (applyMath)
-        newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax);
+        newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax, math.gamma);
 
       if (shiftTo8Bit > 0)
         newVal = clip8Bit(newVal >> shiftTo8Bit);
@@ -863,7 +877,7 @@ inline void YUVPlaneToRGBMonochrome_410(const int            w,
       int       newVal = getValueFromSource(src, srcIdx * inValSkip, bps, bigEndian);
 
       if (applyMath)
-        newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax);
+        newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax, math.gamma);
 
       if (shiftTo8Bit > 0)
         newVal = clip8Bit(newVal >> shiftTo8Bit);
@@ -900,7 +914,7 @@ inline void YUVPlaneToRGBMonochrome_411(const int            componentSize,
   {
     int newVal = getValueFromSource(src, i * inValSkip, bps, bigEndian);
     if (applyMath)
-      newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax);
+      newVal = transformYUV(math.invert, math.scale, math.offset, newVal, inMax, math.gamma);
 
     if (shiftTo8Bit > 0)
       newVal = clip8Bit(newVal >> shiftTo8Bit);
@@ -1101,6 +1115,8 @@ inline void YUVPlaneToRGB_444(const int            componentSize,
 {
   const bool applyMathLuma   = mathY.mathRequired();
   const bool applyMathChroma = mathC.mathRequired();
+  const auto applyLumaMath   = [&mathY, &inMax](const unsigned int value)
+  { return transformYUV(mathY.invert, mathY.scale, mathY.offset, value, inMax, mathY.gamma); };
 
   for (int i = 0; i < componentSize; ++i)
   {
@@ -1109,7 +1125,7 @@ inline void YUVPlaneToRGB_444(const int            componentSize,
     unsigned int valV = getValueFromSource(srcV, i * inValSkip, bps, bigEndian);
 
     if (applyMathLuma)
-      valY = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY, inMax);
+      valY = applyLumaMath(valY);
     if (applyMathChroma)
     {
       valU = transformYUV(mathC.invert, mathC.scale, mathC.offset, valU, inMax);
@@ -1146,6 +1162,8 @@ inline void YUVPlaneToRGB_422(const int            w,
 {
   const bool applyMathLuma   = mathY.mathRequired();
   const bool applyMathChroma = mathC.mathRequired();
+  const auto applyLumaMath   = [&mathY, &inMax](const unsigned int value)
+  { return transformYUV(mathY.invert, mathY.scale, mathY.offset, value, inMax, mathY.gamma); };
   // Horizontal up-sampling is required. Process two Y values at a time
   for (int y = 0; y < h; y++)
   {
@@ -1179,8 +1197,8 @@ inline void YUVPlaneToRGB_422(const int            w,
       int valY2 = getValueFromSource(srcY, y * w + x * 2 + 1, bps, bigEndian);
       if (applyMathLuma)
       {
-        valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-        valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
+        valY1 = applyLumaMath(valY1);
+        valY2 = applyLumaMath(valY2);
       }
 
       // Convert to 2 RGB values and save them (BGRA)
@@ -1212,8 +1230,8 @@ inline void YUVPlaneToRGB_422(const int            w,
     int valY2 = getValueFromSource(srcY, (y + 1) * w - 1, bps, bigEndian);
     if (applyMathLuma)
     {
-      valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-      valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
+      valY1 = applyLumaMath(valY1);
+      valY2 = applyLumaMath(valY2);
     }
 
     // Convert to 2 RGB values and save them
@@ -1252,6 +1270,8 @@ inline void YUVPlaneToRGB_440(const int            w,
 {
   const bool applyMathLuma   = mathY.mathRequired();
   const bool applyMathChroma = mathC.mathRequired();
+  const auto applyLumaMath   = [&mathY, &inMax](const unsigned int value)
+  { return transformYUV(mathY.invert, mathY.scale, mathY.offset, value, inMax, mathY.gamma); };
   // Vertical up-sampling is required. Process two Y values at a time
 
   for (int x = 0; x < w; x++)
@@ -1285,8 +1305,8 @@ inline void YUVPlaneToRGB_440(const int            w,
       int valY2 = getValueFromSource(srcY, (y * 2 + 1) * w + x, bps, bigEndian);
       if (applyMathLuma)
       {
-        valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-        valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
+        valY1 = applyLumaMath(valY1);
+        valY2 = applyLumaMath(valY2);
       }
 
       // Convert to 2 RGB values and save them
@@ -1319,8 +1339,8 @@ inline void YUVPlaneToRGB_440(const int            w,
     int valY2 = getValueFromSource(srcY, (h - 1) * w + x, bps, bigEndian);
     if (applyMathLuma)
     {
-      valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-      valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
+      valY1 = applyLumaMath(valY1);
+      valY2 = applyLumaMath(valY2);
     }
 
     // Convert to 2 RGB values and save them
@@ -1360,6 +1380,8 @@ inline void YUVPlaneToRGB_420(const int            w,
 {
   const bool applyMathLuma   = mathY.mathRequired();
   const bool applyMathChroma = mathC.mathRequired();
+  const auto applyLumaMath   = [&mathY, &inMax](const unsigned int value)
+  { return transformYUV(mathY.invert, mathY.scale, mathY.offset, value, inMax, mathY.gamma); };
   // Format is YUV 4:2:0. Horizontal and vertical up-sampling is required. Process 4 Y positions at
   // a time
   const int hh = h / 2; // The half values
@@ -1417,10 +1439,10 @@ inline void YUVPlaneToRGB_420(const int            w,
       int valY4 = getValueFromSource(srcY, (y * 2 + 1) * w + x * 2 + 1, bps, bigEndian);
       if (applyMathLuma)
       {
-        valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-        valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
-        valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax);
-        valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax);
+        valY1 = applyLumaMath(valY1);
+        valY2 = applyLumaMath(valY2);
+        valY3 = applyLumaMath(valY3);
+        valY4 = applyLumaMath(valY4);
       }
 
       // Convert to 4 RGB values and save them
@@ -1478,10 +1500,10 @@ inline void YUVPlaneToRGB_420(const int            w,
     int valY4 = getValueFromSource(srcY, (y * 2 + 2) * w - 1, bps, bigEndian);
     if (applyMathLuma)
     {
-      valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-      valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
-      valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax);
-      valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax);
+      valY1 = applyLumaMath(valY1);
+      valY2 = applyLumaMath(valY2);
+      valY3 = applyLumaMath(valY3);
+      valY4 = applyLumaMath(valY4);
     }
 
     // Convert to 4 RGB values and save them
@@ -1560,10 +1582,10 @@ inline void YUVPlaneToRGB_420(const int            w,
     int valY4 = getValueFromSource(srcY, (y2 + 1) * w + x * 2 + 1, bps, bigEndian);
     if (applyMathLuma)
     {
-      valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-      valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
-      valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax);
-      valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax);
+        valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax, mathY.gamma);
+        valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax, mathY.gamma);
+        valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax, mathY.gamma);
+        valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax, mathY.gamma);
     }
 
     // Convert to 4 RGB values and save them
@@ -1609,10 +1631,10 @@ inline void YUVPlaneToRGB_420(const int            w,
   int valY4 = getValueFromSource(srcY, (y2 + 2) * w - 1, bps, bigEndian);
   if (applyMathLuma)
   {
-    valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-    valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
-    valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax);
-    valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax);
+    valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax, mathY.gamma);
+    valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax, mathY.gamma);
+    valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax, mathY.gamma);
+    valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax, mathY.gamma);
   }
 
   // Convert to 4 RGB values and save them
@@ -1726,7 +1748,7 @@ inline void YUVPlaneToRGB_410(const int            w,
           // Get the Y sample
           int Y = getValueFromSource(srcY, (y * 4 + yo) * w + x * 4 + xo, bps, bigEndian);
           if (applyMathLuma)
-            Y = transformYUV(mathY.invert, mathY.scale, mathY.offset, Y, inMax);
+            Y = transformYUV(mathY.invert, mathY.scale, mathY.offset, Y, inMax, mathY.gamma);
 
           // Convert to RGB and save (BGRA)
           int       R, G, B;
@@ -1806,10 +1828,10 @@ inline void YUVPlaneToRGB_411(const int            w,
       int valY4 = getValueFromSource(srcY, y * w + x * 4 + 3, bps, bigEndian);
       if (applyMathLuma)
       {
-        valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-        valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
-        valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax);
-        valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax);
+        valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax, mathY.gamma);
+        valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax, mathY.gamma);
+        valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax, mathY.gamma);
+        valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax, mathY.gamma);
       }
 
       // Convert to 4 RGB values and save them
@@ -1854,10 +1876,10 @@ inline void YUVPlaneToRGB_411(const int            w,
     int valY4 = getValueFromSource(srcY, (y + 1) * w - 1, bps, bigEndian);
     if (applyMathLuma)
     {
-      valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax);
-      valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax);
-      valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax);
-      valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax);
+      valY1 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY1, inMax, mathY.gamma);
+      valY2 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY2, inMax, mathY.gamma);
+      valY3 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY3, inMax, mathY.gamma);
+      valY4 = transformYUV(mathY.invert, mathY.scale, mathY.offset, valY4, inMax, mathY.gamma);
     }
 
     // Convert to 4 RGB values and save them
@@ -2496,11 +2518,15 @@ QLayout *videoHandlerYUV::createVideoHandlerControls(bool isSizeAndFormatFixed)
   ui.colorConversionComboBox->setCurrentIndex(
     int(ColorConversionMapper.indexOf(this->conversionSettings.colorConversion)));
   ui.colorConversionComboBox->setEnabled(hasChroma);
-    ui.lumaScaleSpinBox->setRange(-std::numeric_limits<double>::max(),
-                  std::numeric_limits<double>::max());
-    ui.lumaScaleSpinBox->setDecimals(6);
-    ui.lumaScaleSpinBox->setSingleStep(0.1);
+  ui.lumaScaleSpinBox->setRange(-std::numeric_limits<double>::max(),
+                                std::numeric_limits<double>::max());
+  ui.lumaScaleSpinBox->setDecimals(6);
+  ui.lumaScaleSpinBox->setSingleStep(0.1);
   ui.lumaScaleSpinBox->setValue(this->conversionSettings.mathParameters[Component::Luma].scale);
+  ui.lumaGammaSpinBox->setDecimals(4);
+  ui.lumaGammaSpinBox->setRange(0.01, 100.0);
+  ui.lumaGammaSpinBox->setSingleStep(0.1);
+  ui.lumaGammaSpinBox->setValue(this->conversionSettings.mathParameters[Component::Luma].gamma);
   ui.lumaOffsetSpinBox->setMaximum(1000);
   ui.lumaOffsetSpinBox->setValue(this->conversionSettings.mathParameters[Component::Luma].offset);
   ui.lumaInvertCheckBox->setChecked(
@@ -2535,6 +2561,10 @@ QLayout *videoHandlerYUV::createVideoHandlerControls(bool isSizeAndFormatFixed)
           &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.lumaScaleSpinBox,
       QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+      this,
+      &videoHandlerYUV::slotYUVControlChanged);
+    connect(ui.lumaGammaSpinBox,
+      QOverload<double>::of(&QDoubleSpinBox::valueChanged),
           this,
           &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.lumaOffsetSpinBox,
@@ -2544,7 +2574,7 @@ QLayout *videoHandlerYUV::createVideoHandlerControls(bool isSizeAndFormatFixed)
   connect(
     ui.lumaInvertCheckBox, QCheckBoxStateChanged, this, &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.chromaScaleSpinBox,
-      QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+        QOverload<double>::of(&QDoubleSpinBox::valueChanged),
           this,
           &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.chromaOffsetSpinBox,
@@ -2654,7 +2684,8 @@ void videoHandlerYUV::slotYUVControlChanged()
 
   if (sender == ui.colorComponentsComboBox || sender == ui.chromaInterpolationComboBox ||
       sender == ui.colorConversionComboBox || sender == ui.lumaScaleSpinBox ||
-      sender == ui.lumaOffsetSpinBox || sender == ui.lumaInvertCheckBox ||
+      sender == ui.lumaGammaSpinBox || sender == ui.lumaOffsetSpinBox ||
+      sender == ui.lumaInvertCheckBox ||
       sender == ui.chromaScaleSpinBox || sender == ui.chromaOffsetSpinBox ||
       sender == ui.chromaInvertCheckBox)
   {
@@ -2666,6 +2697,7 @@ void videoHandlerYUV::slotYUVControlChanged()
       *ColorConversionMapper.getValueAt(ui.colorConversionComboBox->currentIndex());
 
     this->conversionSettings.mathParameters[Component::Luma].scale  = ui.lumaScaleSpinBox->value();
+    this->conversionSettings.mathParameters[Component::Luma].gamma  = ui.lumaGammaSpinBox->value();
     this->conversionSettings.mathParameters[Component::Luma].offset = ui.lumaOffsetSpinBox->value();
     this->conversionSettings.mathParameters[Component::Luma].invert =
       ui.lumaInvertCheckBox->isChecked();
@@ -3890,6 +3922,7 @@ void videoHandlerYUV::savePlaylist(YUViewDomElement &element) const
 
   auto ml = this->conversionSettings.mathParameters.at(Component::Luma);
   element.appendProperiteChild("math.luma.scale", QString::number(ml.scale, 'g', 15));
+  element.appendProperiteChild("math.luma.gamma", QString::number(ml.gamma, 'g', 15));
   element.appendProperiteChild("math.luma.offset", QString::number(ml.offset));
   element.appendProperiteChild("math.luma.invert", to_string(ml.invert));
 
@@ -3909,6 +3942,9 @@ void videoHandlerYUV::loadPlaylist(const YUViewDomElement &element)
   auto lumaScale = element.findChildValue("math.luma.scale");
   if (!lumaScale.isEmpty())
     this->conversionSettings.mathParameters[Component::Luma].scale = lumaScale.toDouble();
+  auto lumaGamma = element.findChildValue("math.luma.gamma");
+  if (!lumaGamma.isEmpty())
+    this->conversionSettings.mathParameters[Component::Luma].gamma = lumaGamma.toDouble();
   auto lumaOffset = element.findChildValue("math.luma.offset");
   if (!lumaOffset.isEmpty())
     this->conversionSettings.mathParameters[Component::Luma].offset = lumaOffset.toInt();

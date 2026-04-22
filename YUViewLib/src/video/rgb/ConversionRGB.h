@@ -56,6 +56,7 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                            const Size            frameSize,
                            const bool            componentInvert[4],
                            const int             componentScale[4],
+                           const double          gamma,
                            const bool            limitedRange,
                            const bool            convertAlpha,
                            const bool            premultiplyAlpha);
@@ -66,6 +67,7 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                                             const Size            frameSize,
                                             const Channel         displayChannel,
                                             const int             scale,
+                                            const double          gamma,
                                             const bool            invert,
                                             const bool            limitedRange);
 

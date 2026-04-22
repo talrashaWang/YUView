@@ -95,13 +95,13 @@ class MathParameters
 {
 public:
   MathParameters() = default;
-  MathParameters(int scale, int offset, bool invert) : scale(scale), offset(offset), invert(invert)
+  MathParameters(double scale, int offset, bool invert) : scale(scale), offset(offset), invert(invert)
   {
   }
   // Do we need to apply any transform to the raw YUV data before conversion to RGB?
   bool mathRequired() const { return scale != 1 || invert; }
 
-  int  scale{1};
+  double scale{1.0};
   int  offset{128};
   bool invert{};
 };

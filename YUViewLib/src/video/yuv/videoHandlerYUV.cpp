@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string_view>
 #include <type_traits>
@@ -574,10 +575,13 @@ inline int clip8Bit(int val)
  * to the offset value. The input can be 8 to 16 bit. The output will be of the same bit depth. The
  * output is clamped to (0...clipMax).
  */
-inline int transformYUV(
-  const bool invert, const int scale, const int offset, const unsigned int value, const int clipMax)
+inline int transformYUV(const bool         invert,
+                        const double       scale,
+                        const int          offset,
+                        const unsigned int value,
+                        const int          clipMax)
 {
-  int newValue = value;
+  double newValue = value;
   if (invert)
     newValue = -(newValue - offset) * scale + offset; // Scale + Offset + Invert
   else
@@ -589,7 +593,7 @@ inline int transformYUV(
   if (newValue > clipMax)
     newValue = clipMax;
 
-  return newValue;
+  return int(newValue);
 }
 
 inline void convertYUVToRGB8Bit(const unsigned int valY,
@@ -2492,11 +2496,19 @@ QLayout *videoHandlerYUV::createVideoHandlerControls(bool isSizeAndFormatFixed)
   ui.colorConversionComboBox->setCurrentIndex(
     int(ColorConversionMapper.indexOf(this->conversionSettings.colorConversion)));
   ui.colorConversionComboBox->setEnabled(hasChroma);
+    ui.lumaScaleSpinBox->setRange(-std::numeric_limits<double>::max(),
+                  std::numeric_limits<double>::max());
+    ui.lumaScaleSpinBox->setDecimals(6);
+    ui.lumaScaleSpinBox->setSingleStep(0.1);
   ui.lumaScaleSpinBox->setValue(this->conversionSettings.mathParameters[Component::Luma].scale);
   ui.lumaOffsetSpinBox->setMaximum(1000);
   ui.lumaOffsetSpinBox->setValue(this->conversionSettings.mathParameters[Component::Luma].offset);
   ui.lumaInvertCheckBox->setChecked(
     this->conversionSettings.mathParameters[Component::Luma].invert);
+  ui.chromaScaleSpinBox->setRange(-std::numeric_limits<double>::max(),
+                                  std::numeric_limits<double>::max());
+  ui.chromaScaleSpinBox->setDecimals(6);
+  ui.chromaScaleSpinBox->setSingleStep(0.1);
   ui.chromaScaleSpinBox->setValue(this->conversionSettings.mathParameters[Component::Chroma].scale);
   ui.chromaOffsetSpinBox->setMaximum(1000);
   ui.chromaOffsetSpinBox->setValue(
@@ -2522,7 +2534,7 @@ QLayout *videoHandlerYUV::createVideoHandlerControls(bool isSizeAndFormatFixed)
           this,
           &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.lumaScaleSpinBox,
-          QOverload<int>::of(&QSpinBox::valueChanged),
+      QOverload<double>::of(&QDoubleSpinBox::valueChanged),
           this,
           &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.lumaOffsetSpinBox,
@@ -2532,7 +2544,7 @@ QLayout *videoHandlerYUV::createVideoHandlerControls(bool isSizeAndFormatFixed)
   connect(
     ui.lumaInvertCheckBox, QCheckBoxStateChanged, this, &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.chromaScaleSpinBox,
-          QOverload<int>::of(&QSpinBox::valueChanged),
+      QOverload<double>::of(&QDoubleSpinBox::valueChanged),
           this,
           &videoHandlerYUV::slotYUVControlChanged);
   connect(ui.chromaOffsetSpinBox,
@@ -3877,12 +3889,12 @@ void videoHandlerYUV::savePlaylist(YUViewDomElement &element) const
   element.appendProperiteChild("pixelFormat", this->getRawPixelFormatYUVName());
 
   auto ml = this->conversionSettings.mathParameters.at(Component::Luma);
-  element.appendProperiteChild("math.luma.scale", QString::number(ml.scale));
+  element.appendProperiteChild("math.luma.scale", QString::number(ml.scale, 'g', 15));
   element.appendProperiteChild("math.luma.offset", QString::number(ml.offset));
   element.appendProperiteChild("math.luma.invert", to_string(ml.invert));
 
   auto mc = this->conversionSettings.mathParameters.at(Component::Chroma);
-  element.appendProperiteChild("math.chroma.scale", QString::number(mc.scale));
+  element.appendProperiteChild("math.chroma.scale", QString::number(mc.scale, 'g', 15));
   element.appendProperiteChild("math.chroma.offset", QString::number(mc.offset));
   element.appendProperiteChild("math.chroma.invert", to_string(mc.invert));
 }
@@ -3896,7 +3908,7 @@ void videoHandlerYUV::loadPlaylist(const YUViewDomElement &element)
 
   auto lumaScale = element.findChildValue("math.luma.scale");
   if (!lumaScale.isEmpty())
-    this->conversionSettings.mathParameters[Component::Luma].scale = lumaScale.toInt();
+    this->conversionSettings.mathParameters[Component::Luma].scale = lumaScale.toDouble();
   auto lumaOffset = element.findChildValue("math.luma.offset");
   if (!lumaOffset.isEmpty())
     this->conversionSettings.mathParameters[Component::Luma].offset = lumaOffset.toInt();
@@ -3905,7 +3917,7 @@ void videoHandlerYUV::loadPlaylist(const YUViewDomElement &element)
 
   auto chromaScale = element.findChildValue("math.chroma.scale");
   if (!chromaScale.isEmpty())
-    this->conversionSettings.mathParameters[Component::Chroma].scale = chromaScale.toInt();
+    this->conversionSettings.mathParameters[Component::Chroma].scale = chromaScale.toDouble();
   auto chromaOffset = element.findChildValue("math.chroma.offset");
   if (!chromaOffset.isEmpty())
     this->conversionSettings.mathParameters[Component::Chroma].offset = chromaOffset.toInt();

@@ -42,9 +42,24 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="lumaScaleSpinBox">
+           <widget class="QDoubleSpinBox" name="lumaScaleSpinBox">
             <property name="toolTip">
              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Use a scale, an offset and (optionally) inversion to transform the luma YUV values before transformation to RGB. The value difference to &lt;span style=&quot; font-style:italic;&quot;&gt;offset&lt;/span&gt; is scaled by &lt;span style=&quot; font-style:italic;&quot;&gt;scale&lt;/span&gt; relative to &lt;span style=&quot; font-style:italic;&quot;&gt;offset&lt;/span&gt;. The used equation is:&lt;/p&gt;&lt;p&gt;Y&lt;span style=&quot; vertical-align:sub;&quot;&gt;Out&lt;/span&gt; = inv*(Y&lt;span style=&quot; vertical-align:sub;&quot;&gt;In&lt;/span&gt;-offset) * scale + offset&lt;/p&gt;&lt;p&gt;&lt;span style=&quot; font-style:italic;&quot;&gt;inv&lt;/span&gt; is -1 if inversion is activated and 1 if not.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            </property>
+            <property name="decimals">
+             <number>6</number>
+            </property>
+            <property name="minimum">
+             <double>-1.7976931348623157e+308</double>
+            </property>
+            <property name="maximum">
+             <double>1.7976931348623157e+308</double>
+            </property>
+            <property name="singleStep">
+             <double>0.100000000000000</double>
+            </property>
+            <property name="value">
+             <double>1.000000000000000</double>
             </property>
            </widget>
           </item>
@@ -88,9 +103,24 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QSpinBox" name="chromaScaleSpinBox">
+           <widget class="QDoubleSpinBox" name="chromaScaleSpinBox">
             <property name="toolTip">
              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Use a scale, an offset and (optionally) inversion to transform the chroma YUV values before transformation to RGB. The value difference to &lt;span style=&quot; font-style:italic;&quot;&gt;offset&lt;/span&gt; is scaled by &lt;span style=&quot; font-style:italic;&quot;&gt;scale&lt;/span&gt; relative to &lt;span style=&quot; font-style:italic;&quot;&gt;offset&lt;/span&gt;. The used equation is:&lt;/p&gt;&lt;p&gt;C&lt;span style=&quot; vertical-align:sub;&quot;&gt;Out&lt;/span&gt; = inv*(C&lt;span style=&quot; vertical-align:sub;&quot;&gt;In&lt;/span&gt;-offset) * scale + offset&lt;/p&gt;&lt;p&gt;&lt;span style=&quot; font-style:italic;&quot;&gt;inv&lt;/span&gt; is -1 if inversion is activated and 1 if not.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+            </property>
+            <property name="decimals">
+             <number>6</number>
+            </property>
+            <property name="minimum">
+             <double>-1.7976931348623157e+308</double>
+            </property>
+            <property name="maximum">
+             <double>1.7976931348623157e+308</double>
+            </property>
+            <property name="singleStep">
+             <double>0.100000000000000</double>
+            </property>
+            <property name="value">
+             <double>1.000000000000000</double>
             </property>
            </widget>
           </item>

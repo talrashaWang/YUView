@@ -641,6 +641,7 @@ void playlistItemRawFile::setRawFormat(video::RawFormat newRawFormat)
 
   this->recreateVideoHandler(newRawFormat);
   this->applyDetectedOrRememberedFormat();
+  this->updateStartEndRange();
   this->updateVideoHandlerControls();
 
   if (this->rawFormatComboBox)

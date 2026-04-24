@@ -36,7 +36,9 @@
 #include <filesource/FileSource.h>
 
 #include <QFuture>
+#include <QComboBox>
 #include <QString>
+#include <QWidget>
 
 #include "playlistItemWithVideo.h"
 
@@ -92,6 +94,7 @@ private slots:
   void loadRawData(int frameIdx);
 
   void slotVideoPropertiesChanged();
+  void slotRawFormatChanged(int index);
 
 protected:
   // Try to get and set the format from file name. If after calling this function isFormatValid()
@@ -102,6 +105,10 @@ private:
   // Overload from playlistItem. Create a properties widget custom to the RawFile
   // and set propertiesWidget to point to it.
   virtual void createPropertiesWidget() override;
+
+  void setRawFormat(video::RawFormat newRawFormat);
+  void recreateVideoHandler(video::RawFormat newRawFormat);
+  void updateVideoHandlerControls();
 
   int getNumberFrames() const;
 
@@ -117,4 +124,6 @@ private:
   QList<uint64_t> y4mFrameIndices;
 
   std::optional<std::string> pixelFormatAfterLoading{};
+  QComboBox                 *rawFormatComboBox{};
+  QWidget                   *videoHandlerControlsWidget{};
 };

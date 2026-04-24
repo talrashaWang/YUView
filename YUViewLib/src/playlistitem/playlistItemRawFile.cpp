@@ -32,6 +32,9 @@
 
 #include "playlistItemRawFile.h"
 
+#include <QFormLayout>
+#include <QFrame>
+#include <QSignalBlocker>
 #include <QPainter>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -69,6 +72,51 @@ bool isInExtensions(const QString &testValue, const std::initializer_list<const 
   return it != extensions.end();
 }
 
+video::RawFormat getRawFormatFromStoredFormat(const QString &format)
+{
+  if (format.contains(";YUV;"))
+    return video::RawFormat::YUV;
+  if (format.contains(";RGB;"))
+    return video::RawFormat::RGB;
+  return video::RawFormat::Invalid;
+}
+
+video::RawFormat determineRawFormat(const QString &ext,
+                                    const QString &fmt,
+                                    const QString &storedFormat)
+{
+  if (ext == "y4m")
+    return video::RawFormat::YUV;
+
+  if (const auto storedRawFormat = getRawFormatFromStoredFormat(storedFormat);
+      storedRawFormat != video::RawFormat::Invalid)
+    return storedRawFormat;
+
+  if (fmt.toLower() == "yuv" || isInExtensions(ext, YUV_EXTENSIONS) ||
+      isInExtensions(ext, RAW_BAYER_EXTENSIONS))
+    return video::RawFormat::YUV;
+
+  if (fmt.toLower() == "rgb" || isInExtensions(ext, RGB_EXTENSIONS) ||
+      isInExtensions(ext, RGBA_EXTENSIONS) || isInExtensions(ext, CMYK_EXTENSIONS))
+    return video::RawFormat::RGB;
+
+  return video::RawFormat::Invalid;
+}
+
+std::unique_ptr<video::videoHandler> createVideoHandler(video::RawFormat rawFormat)
+{
+  if (rawFormat == video::RawFormat::YUV)
+    return std::make_unique<video::yuv::videoHandlerYUV>();
+  if (rawFormat == video::RawFormat::RGB)
+    return std::make_unique<video::rgb::videoHandlerRGB>();
+  return {};
+}
+
+QString rawFormatToText(video::RawFormat rawFormat)
+{
+  return rawFormat == video::RawFormat::YUV ? QStringLiteral("YUV") : QStringLiteral("RGB");
+}
+
 } // namespace
 
 playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
@@ -96,25 +144,13 @@ playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
   if (qFrameSize.width() > 0 && qFrameSize.height() > 0)
     frameSize = Size(qFrameSize.width(), qFrameSize.height());
 
-  // Create a new videoHandler instance depending on the input format
   QFileInfo  fi(rawFilePath);
   const auto ext = fi.suffix().toLower();
-  if (isInExtensions(ext, YUV_EXTENSIONS) || isInExtensions(ext, RAW_BAYER_EXTENSIONS) ||
-      fmt.toLower() == "yuv")
-  {
-    this->video     = std::make_unique<video::yuv::videoHandlerYUV>();
-    this->rawFormat = video::RawFormat::YUV;
-  }
-  else if (isInExtensions(ext, RGB_EXTENSIONS) || isInExtensions(ext, RGBA_EXTENSIONS) ||
-           isInExtensions(ext, CMYK_EXTENSIONS) || fmt.toLower() == "rgb")
-  {
-    this->video     = std::make_unique<video::rgb::videoHandlerRGB>();
-    this->rawFormat = video::RawFormat::RGB;
-  }
-  else
-    Q_ASSERT_X(false, Q_FUNC_INFO, "No video handler for the raw file format found.");
-
   auto pixelFormatFromMemory = itemMemoryHandler::itemMemoryGetFormat(rawFilePath);
+  this->rawFormat = determineRawFormat(ext, fmt, pixelFormatFromMemory);
+  this->video     = createVideoHandler(this->rawFormat);
+  Q_ASSERT_X(this->video, Q_FUNC_INFO, "No video handler for the raw file format found.");
+
   if (ext == "y4m")
   {
     // A y4m file has a header and indicators for ever frame
@@ -477,6 +513,18 @@ void playlistItemRawFile::createPropertiesWidget()
   // On the top level everything is layout vertically
   auto vAllLaout = new QVBoxLayout(this->propertiesWidget.get());
 
+    auto rawFormatLayout = new QFormLayout;
+    this->rawFormatComboBox = new QComboBox(this->propertiesWidget.get());
+    this->rawFormatComboBox->addItem(QStringLiteral("YUV"), int(video::RawFormat::YUV));
+    this->rawFormatComboBox->addItem(QStringLiteral("RGB"), int(video::RawFormat::RGB));
+    this->rawFormatComboBox->setCurrentText(rawFormatToText(this->rawFormat));
+    this->rawFormatComboBox->setEnabled(!this->isY4MFile);
+    connect(this->rawFormatComboBox,
+      QOverload<int>::of(&QComboBox::currentIndexChanged),
+      this,
+      &playlistItemRawFile::slotRawFormatChanged);
+    rawFormatLayout->addRow(QStringLiteral("Raw format"), this->rawFormatComboBox);
+
   auto line = new QFrame;
   line->setObjectName(QStringLiteral("line"));
   line->setFrameShape(QFrame::HLine);
@@ -485,8 +533,11 @@ void playlistItemRawFile::createPropertiesWidget()
   // First add the parents controls (first video controls (width/height...) then videoHandler
   // controls (format,...)
   vAllLaout->addLayout(this->createPlaylistItemControls());
+  vAllLaout->addLayout(rawFormatLayout);
   vAllLaout->addWidget(line);
-  vAllLaout->addLayout(this->video->createVideoHandlerControls());
+  this->videoHandlerControlsWidget = new QWidget(this->propertiesWidget.get());
+  vAllLaout->addWidget(this->videoHandlerControlsWidget);
+  this->updateVideoHandlerControls();
 
   vAllLaout->insertStretch(-1, 1); // Push controls up
 }
@@ -566,6 +617,79 @@ void playlistItemRawFile::slotVideoPropertiesChanged()
   const auto currentPixelFormat = video->getFormatAsString();
   if (currentPixelFormat && currentPixelFormat != this->pixelFormatAfterLoading)
     itemMemoryHandler::itemMemoryAddFormat(this->properties().name, *currentPixelFormat);
+}
+
+void playlistItemRawFile::slotRawFormatChanged(int index)
+{
+  if (!this->rawFormatComboBox || index < 0)
+    return;
+
+  const auto newRawFormat = static_cast<video::RawFormat>(
+      this->rawFormatComboBox->itemData(index).toInt());
+  this->setRawFormat(newRawFormat);
+}
+
+void playlistItemRawFile::setRawFormat(video::RawFormat newRawFormat)
+{
+  if (this->isY4MFile || newRawFormat == this->rawFormat || newRawFormat == video::RawFormat::Invalid)
+    return;
+
+  this->recreateVideoHandler(newRawFormat);
+  this->updateVideoHandlerControls();
+
+  if (this->rawFormatComboBox)
+  {
+    QSignalBlocker blocker(this->rawFormatComboBox);
+    const auto currentIndex = this->rawFormatComboBox->findData(int(this->rawFormat));
+    if (currentIndex >= 0 && currentIndex != this->rawFormatComboBox->currentIndex())
+      this->rawFormatComboBox->setCurrentIndex(currentIndex);
+  }
+
+  this->pixelFormatAfterLoading = this->video->getFormatAsString();
+  if (this->pixelFormatAfterLoading)
+    itemMemoryHandler::itemMemoryAddFormat(this->properties().name,
+                                           *this->pixelFormatAfterLoading);
+
+  emit SignalItemChanged(true, RECACHE_CLEAR);
+}
+
+void playlistItemRawFile::recreateVideoHandler(video::RawFormat newRawFormat)
+{
+  this->removeAllFramesFromCache();
+
+  auto newVideo = createVideoHandler(newRawFormat);
+  Q_ASSERT_X(newVideo, Q_FUNC_INFO, "No video handler for the selected raw format found.");
+
+  this->video     = std::move(newVideo);
+  this->rawFormat = newRawFormat;
+
+  connect(this->video.get(),
+          &video::videoHandler::signalRequestRawData,
+          this,
+          &playlistItemRawFile::loadRawData,
+          Qt::DirectConnection);
+
+  playlistItemWithVideo::connectVideo();
+  connect(this->video.get(),
+          &video::videoHandler::signalHandlerChanged,
+          this,
+          &playlistItemRawFile::slotVideoPropertiesChanged);
+
+  this->updateStartEndRange();
+}
+
+void playlistItemRawFile::updateVideoHandlerControls()
+{
+  if (!this->videoHandlerControlsWidget)
+    return;
+
+  const auto childWidgets = this->videoHandlerControlsWidget->findChildren<QWidget *>(
+      QString(), Qt::FindDirectChildrenOnly);
+  for (auto *childWidget : childWidgets)
+    delete childWidget;
+
+  delete this->videoHandlerControlsWidget->layout();
+  this->videoHandlerControlsWidget->setLayout(this->video->createVideoHandlerControls());
 }
 
 ValuePairListSets playlistItemRawFile::getPixelValues(const QPoint &pixelPos, int frameIdx)

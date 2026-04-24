@@ -37,6 +37,7 @@
 
 #include <QFuture>
 #include <QComboBox>
+#include <QMap>
 #include <QString>
 #include <QWidget>
 
@@ -109,6 +110,7 @@ private:
   void setRawFormat(video::RawFormat newRawFormat);
   void recreateVideoHandler(video::RawFormat newRawFormat);
   void updateVideoHandlerControls();
+  void applyDetectedOrRememberedFormat();
 
   int getNumberFrames() const;
 
@@ -124,6 +126,7 @@ private:
   QList<uint64_t> y4mFrameIndices;
 
   std::optional<std::string> pixelFormatAfterLoading{};
+  QMap<video::RawFormat, QString> manuallySelectedFormats;
   QComboBox                 *rawFormatComboBox{};
   QWidget                   *videoHandlerControlsWidget{};
 };

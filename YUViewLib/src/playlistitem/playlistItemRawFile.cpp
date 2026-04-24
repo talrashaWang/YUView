@@ -616,7 +616,12 @@ void playlistItemRawFile::slotVideoPropertiesChanged()
 
   const auto currentPixelFormat = video->getFormatAsString();
   if (currentPixelFormat && currentPixelFormat != this->pixelFormatAfterLoading)
+  {
+    this->manuallySelectedFormats.insert(this->rawFormat,
+                                         QString::fromStdString(*currentPixelFormat));
     itemMemoryHandler::itemMemoryAddFormat(this->properties().name, *currentPixelFormat);
+    this->pixelFormatAfterLoading = currentPixelFormat;
+  }
 }
 
 void playlistItemRawFile::slotRawFormatChanged(int index)
@@ -635,6 +640,7 @@ void playlistItemRawFile::setRawFormat(video::RawFormat newRawFormat)
     return;
 
   this->recreateVideoHandler(newRawFormat);
+  this->applyDetectedOrRememberedFormat();
   this->updateVideoHandlerControls();
 
   if (this->rawFormatComboBox)
@@ -676,6 +682,25 @@ void playlistItemRawFile::recreateVideoHandler(video::RawFormat newRawFormat)
           &playlistItemRawFile::slotVideoPropertiesChanged);
 
   this->updateStartEndRange();
+}
+
+void playlistItemRawFile::applyDetectedOrRememberedFormat()
+{
+  const auto rememberedFormat = this->manuallySelectedFormats.value(this->rawFormat);
+  if (!rememberedFormat.isEmpty())
+  {
+    this->video->setFormatFromString(rememberedFormat.toStdString());
+    return;
+  }
+
+  this->setFormatFromFileName();
+
+  if (!this->video->isFormatValid())
+  {
+    QByteArray rawData;
+    this->dataSource.readBytes(rawData, 0, 24883200);
+    this->video->setFormatFromCorrelation(rawData, this->dataSource.getFileSize().value_or(-1));
+  }
 }
 
 void playlistItemRawFile::updateVideoHandlerControls()

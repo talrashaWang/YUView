@@ -10,14 +10,22 @@ qtver='5.13'
 usehashforfiles = ['YUView.exe']
 filter  = ['versioninfo.txt']
 
+def run_git_command(args, fallback=None):
+    try:
+        return subprocess.check_output(['git'] + args, stderr=subprocess.STDOUT).decode('utf-8').strip()
+    except subprocess.CalledProcessError:
+        if fallback is not None:
+            return fallback
+        raise
+
 def get_git_revision_hash():
-    return subprocess.check_output(['git', 'rev-parse', 'HEAD'])
+    return run_git_command(['rev-parse', 'HEAD'])
 
 def get_git_revision_short_hash():
-    return subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'])
+    return run_git_command(['rev-parse', '--short', 'HEAD'])
 
 def get_git_revision():
-    return subprocess.check_output(['git', 'describe', '--tags'])
+    return run_git_command(['describe', '--tags'], get_git_revision_short_hash())
 
 def md5(fname):
     hash_md5 = hashlib.md5()
@@ -38,9 +46,9 @@ def getAllSubFiles(rootDir):
  
 def md5andversionallfiles(mypath,outfile):
     versionfile = open(outfile,'w')
-    versionfile.write('Last Commit: ' + str(get_git_revision().decode('utf-8')))
-    versionfile.write('Last Commit Hash: ' + str(get_git_revision_hash().decode('utf-8')))
-    versionfile.write('Last Commit Hash Short: ' + str(get_git_revision_short_hash().decode('utf-8')))
+    versionfile.write('Last Commit: ' + get_git_revision() + '\n')
+    versionfile.write('Last Commit Hash: ' + get_git_revision_hash() + '\n')
+    versionfile.write('Last Commit Hash Short: ' + get_git_revision_short_hash() + '\n')
     onlyfiles = getAllSubFiles(mypath)
     #onlyfiles = [f for f in listdir(mypath) if isfile(join(mypath, f))]
     for f in onlyfiles:
@@ -49,7 +57,7 @@ def md5andversionallfiles(mypath,outfile):
             md5hash = md5(join(mypath,f))
             filesize = os.path.getsize(join(mypath,f))
             if fileclean in usehashforfiles:
-                version = str(get_git_revision_hash().decode('utf-8'))
+                version = get_git_revision_hash()
             else:
                 version = qtver
             out = fileclean + ", " + version.rstrip() + ", " + md5hash + ", " + str(filesize) + "\n"

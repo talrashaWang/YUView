@@ -35,6 +35,8 @@
 #include "video/PixelFormat.h"
 #include "video/rgb/PixelFormatRGB.h"
 
+#include <QFile>
+
 #include <common/EnumMapper.h>
 #include <common/Formatting.h>
 #include <common/Functions.h>
@@ -768,6 +770,18 @@ void videoHandlerRGB::guessAndSetPixelFormat(
     this->setSrcPixelFormat(pixelFormat);
   else
     this->setSrcPixelFormat(PixelFormatRGB(8, DataLayout::Planar, ChannelOrder::RGB));
+}
+
+bool videoHandlerRGB::saveRawFrame(const QString &filePath, int frameIndex)
+{
+  if (!this->isFormatValid() || !loadRawRGBData(frameIndex) || this->currentFrameRawData.isEmpty())
+    return false;
+
+  QFile file(filePath);
+  if (!file.open(QIODevice::WriteOnly))
+    return false;
+
+  return file.write(this->currentFrameRawData) == this->currentFrameRawData.size();
 }
 
 void videoHandlerRGB::drawPixelValues(QPainter     *painter,

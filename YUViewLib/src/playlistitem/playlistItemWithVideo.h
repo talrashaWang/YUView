@@ -54,6 +54,11 @@ public:
   // All the functions that we have to overload if we are using a video handler
   virtual QSize                getSize() const override;
   virtual video::FrameHandler *getFrameHandler() override { return this->video.get(); }
+  bool                         canSaveRawFrame() const;
+  bool                         saveRawFrame(int frameIdx, const QString &filePath);
+  QString                      getRawFrameFileExtension() const;
+  QString                      getRawFrameFormatName() const;
+  QString                      getRawFrameSuggestedFilePath(int frameIdx) const;
   virtual void                 activateDoubleBuffer() override
   {
     if (video)

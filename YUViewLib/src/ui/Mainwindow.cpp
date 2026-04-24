@@ -43,6 +43,7 @@
 
 #include <common/Functions.h>
 #include <common/FunctionsGui.h>
+#include <playlistitem/playlistItemWithVideo.h>
 #include <playlistitem/playlistItems.h>
 #include <ui/Mainwindow_performanceTestDialog.h>
 #include <ui/SettingsDialog.h>
@@ -289,6 +290,7 @@ void MainWindow::createMenusAndActions()
                   Qt::CTRL | Qt::Key_S);
   fileMenu->addSeparator();
   addActionToMenu(fileMenu, "&Save Screenshot...", this, &MainWindow::saveScreenshot);
+  addActionToMenu(fileMenu, "Save Current &Raw Frame...", this, &MainWindow::saveCurrentRawFrame);
   fileMenu->addSeparator();
   addActionToMenu(fileMenu, "&Settings...", this, &MainWindow::showSettingsWindow);
   fileMenu->addSeparator();
@@ -894,6 +896,56 @@ void MainWindow::saveScreenshot()
     filename = filename.section('/', 0, -2);
     settings.setValue("LastScreenshotPath", filename);
   }
+}
+
+void MainWindow::saveCurrentRawFrame()
+{
+  const auto selectedItems = ui.playlistTreeWidget->getSelectedItems();
+  auto currentItem         = dynamic_cast<playlistItemWithVideo *>(selectedItems[0]);
+  if (!currentItem || !currentItem->canSaveRawFrame())
+  {
+    QMessageBox::information(this,
+                             tr("Save Current Raw Frame"),
+                             tr("The currently selected item does not provide savable raw YUV/RGB frame data."));
+    return;
+  }
+
+  const auto frameIdx = ui.playbackController->getCurrentFrame();
+  if (frameIdx < 0)
+  {
+    QMessageBox::information(this,
+                             tr("Save Current Raw Frame"),
+                             tr("There is no valid current frame to save."));
+    return;
+  }
+
+  QSettings settings;
+  const auto fileExtension = currentItem->getRawFrameFileExtension();
+  const auto fileFilter = QStringLiteral("%1 (*.%2)")
+                              .arg(currentItem->getRawFrameFormatName())
+                              .arg(fileExtension);
+
+  QString filename = QFileDialog::getSaveFileName(
+      this,
+      tr("Save Current Raw Frame"),
+      settings.value("LastRawFramePath", currentItem->getRawFrameSuggestedFilePath(frameIdx)).toString(),
+      fileFilter);
+
+  if (filename.isEmpty())
+    return;
+
+  if (QFileInfo(filename).suffix().compare(fileExtension, Qt::CaseInsensitive) != 0)
+    filename += QStringLiteral(".%1").arg(fileExtension);
+
+  if (!currentItem->saveRawFrame(frameIdx, filename))
+  {
+    QMessageBox::warning(this,
+                         tr("Save Current Raw Frame"),
+                         tr("Saving the current raw frame failed."));
+    return;
+  }
+
+  settings.setValue("LastRawFramePath", QFileInfo(filename).absolutePath());
 }
 
 /* Show the file open dialog and open the selected files

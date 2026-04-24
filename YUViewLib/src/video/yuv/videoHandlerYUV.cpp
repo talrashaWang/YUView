@@ -43,6 +43,7 @@
 #include <vector>
 
 #include <QDir>
+#include <QFile>
 #include <QPainter>
 
 #include <common/Formatting.h>
@@ -3310,6 +3311,18 @@ bool videoHandlerYUV::loadRawYUVData(int frameIndex)
 
   DEBUG_YUV("videoHandlerYUV::loadRawYUVData " << frameIndex << " Done");
   return true;
+}
+
+bool videoHandlerYUV::saveRawFrame(const QString &filePath, int frameIndex)
+{
+  if (!this->isFormatValid() || !loadRawYUVData(frameIndex) || this->currentFrameRawData.isEmpty())
+    return false;
+
+  QFile file(filePath);
+  if (!file.open(QIODevice::WriteOnly))
+    return false;
+
+  return file.write(this->currentFrameRawData) == this->currentFrameRawData.size();
 }
 
 yuv_t videoHandlerYUV::getPixelValue(const QPoint &pixelPos) const

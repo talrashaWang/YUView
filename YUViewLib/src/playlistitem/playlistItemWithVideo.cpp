@@ -32,6 +32,8 @@
 
 #include "playlistItemWithVideo.h"
 
+#include <QFileInfo>
+
 // Activate this if you want to know when which buffer is loaded/converted to image and so on.
 #define PLAYLISTITEMWITHVIDEO_DEBUG_LOADING 0
 #if PLAYLISTITEMWITHVIDEO_DEBUG_LOADING && !NDEBUG
@@ -59,6 +61,60 @@ QSize playlistItemWithVideo::getSize() const
     return QSize(s.width, s.height);
   }
   return {};
+}
+
+bool playlistItemWithVideo::canSaveRawFrame() const
+{
+  return !this->unresolvableError && this->video && this->video->isFormatValid() &&
+         (this->rawFormat == video::RawFormat::YUV || this->rawFormat == video::RawFormat::RGB);
+}
+
+bool playlistItemWithVideo::saveRawFrame(int frameIdx, const QString &filePath)
+{
+  if (!this->canSaveRawFrame() || filePath.isEmpty())
+    return false;
+
+  const auto range = this->properties().startEndRange;
+  if (frameIdx < range.first || frameIdx > range.second)
+    return false;
+
+  if (this->rawFormat == video::RawFormat::YUV)
+    return this->getYUVVideo()->saveRawFrame(filePath, frameIdx);
+  if (this->rawFormat == video::RawFormat::RGB)
+    return this->getRGBVideo()->saveRawFrame(filePath, frameIdx);
+  return false;
+}
+
+QString playlistItemWithVideo::getRawFrameFileExtension() const
+{
+  if (this->rawFormat == video::RawFormat::YUV)
+    return QStringLiteral("yuv");
+  if (this->rawFormat == video::RawFormat::RGB)
+    return QStringLiteral("rgb");
+  return {};
+}
+
+QString playlistItemWithVideo::getRawFrameFormatName() const
+{
+  if (!this->canSaveRawFrame())
+    return {};
+
+  if (this->rawFormat == video::RawFormat::YUV)
+    return QStringLiteral("Raw YUV Frame (%1)").arg(this->getYUVVideo()->getRawPixelFormatYUVName());
+  if (this->rawFormat == video::RawFormat::RGB)
+    return QStringLiteral("Raw RGB Frame (%1)").arg(this->getRGBVideo()->getRawRGBPixelFormatName());
+  return {};
+}
+
+QString playlistItemWithVideo::getRawFrameSuggestedFilePath(int frameIdx) const
+{
+  const QFileInfo fileInfo(this->properties().name);
+  const auto fileExtension = this->getRawFrameFileExtension();
+  return fileInfo.dir().filePath(
+      QStringLiteral("%1_frame_%2.%3")
+          .arg(fileInfo.completeBaseName())
+          .arg(frameIdx, 6, 10, QChar('0'))
+          .arg(fileExtension));
 }
 
 void playlistItemWithVideo::slotVideoHandlerChanged(bool redrawNeeded, recacheIndicator recache)

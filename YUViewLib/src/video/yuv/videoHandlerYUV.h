@@ -151,6 +151,7 @@ public:
   {
     return QString::fromStdString(srcPixelFormat.getName());
   }
+  bool saveRawFrame(const QString &filePath, int frameIndex);
   // Set the current YUV format and update the control. Only emit a signalHandlerChanged signal
   // if emitSignal is true.
   virtual void setPixelFormatYUV(const PixelFormatYUV &fmt, bool emitSignal = false);

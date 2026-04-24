@@ -78,6 +78,7 @@ private slots:
   void showHelp() { showAboutHelp(false); }
   void showSettingsWindow();
   void saveScreenshot();
+  void saveCurrentRawFrame();
   void showFileOpenDialog();
   void resetWindowLayout();
   void closeAndClearSettings();

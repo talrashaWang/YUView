@@ -105,6 +105,7 @@ public:
   {
     return this->srcPixelFormat.getName();
   }
+  bool saveRawFrame(const QString &filePath, int frameIndex);
   // Set the current raw format and update the control. Only emit a signalHandlerChanged signal
   // if emitSignal is true.
   virtual void setRGBPixelFormat(const PixelFormatRGB &format, bool emitSignal = false)

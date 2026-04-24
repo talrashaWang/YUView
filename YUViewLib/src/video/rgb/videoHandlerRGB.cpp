@@ -288,13 +288,21 @@ QLayout *videoHandlerRGB::createVideoHandlerControls(bool isSizeFixed)
     ui.rgbFormatComboBox->setCurrentIndex(static_cast<int>(*presetIndex));
 
   ui.RScaleSpinBox->setValue(componentScale[0]);
-  ui.RScaleSpinBox->setMaximum(1000);
+  ui.RScaleSpinBox->setDecimals(4);
+  ui.RScaleSpinBox->setRange(0.0, 1000.0);
+  ui.RScaleSpinBox->setSingleStep(0.1);
   ui.GScaleSpinBox->setValue(componentScale[1]);
-  ui.GScaleSpinBox->setMaximum(1000);
+  ui.GScaleSpinBox->setDecimals(4);
+  ui.GScaleSpinBox->setRange(0.0, 1000.0);
+  ui.GScaleSpinBox->setSingleStep(0.1);
   ui.BScaleSpinBox->setValue(componentScale[2]);
-  ui.BScaleSpinBox->setMaximum(1000);
+  ui.BScaleSpinBox->setDecimals(4);
+  ui.BScaleSpinBox->setRange(0.0, 1000.0);
+  ui.BScaleSpinBox->setSingleStep(0.1);
   ui.AScaleSpinBox->setValue(componentScale[3]);
-  ui.AScaleSpinBox->setMaximum(1000);
+  ui.AScaleSpinBox->setDecimals(4);
+  ui.AScaleSpinBox->setRange(0.0, 1000.0);
+  ui.AScaleSpinBox->setSingleStep(0.1);
   ui.gammaSpinBox->setDecimals(4);
   ui.gammaSpinBox->setRange(0.01, 100.0);
   ui.gammaSpinBox->setSingleStep(0.1);
@@ -317,7 +325,7 @@ QLayout *videoHandlerRGB::createVideoHandlerControls(bool isSizeFixed)
           &videoHandlerRGB::slotDisplayOptionsChanged);
   for (auto spinBox : {ui.RScaleSpinBox, ui.GScaleSpinBox, ui.BScaleSpinBox, ui.AScaleSpinBox})
     connect(spinBox,
-            QOverload<int>::of(&QSpinBox::valueChanged),
+        QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this,
             &videoHandlerRGB::slotDisplayOptionsChanged);
     connect(ui.gammaSpinBox,
@@ -515,10 +523,10 @@ void videoHandlerRGB::savePlaylist(YUViewDomElement &element) const
   element.appendProperiteChild("componentShow",
                                ComponentShowMapper.getName(this->componentDisplayMode));
 
-  element.appendProperiteChild("scale.R", QString::number(this->componentScale[0]));
-  element.appendProperiteChild("scale.G", QString::number(this->componentScale[1]));
-  element.appendProperiteChild("scale.B", QString::number(this->componentScale[2]));
-  element.appendProperiteChild("scale.A", QString::number(this->componentScale[3]));
+  element.appendProperiteChild("scale.R", QString::number(this->componentScale[0], 'g', 15));
+  element.appendProperiteChild("scale.G", QString::number(this->componentScale[1], 'g', 15));
+  element.appendProperiteChild("scale.B", QString::number(this->componentScale[2], 'g', 15));
+  element.appendProperiteChild("scale.A", QString::number(this->componentScale[3], 'g', 15));
   element.appendProperiteChild("gamma", QString::number(this->gamma, 'g', 15));
 
   element.appendProperiteChild("invert.R", std::to_string(this->componentInvert[0]));
@@ -541,16 +549,16 @@ void videoHandlerRGB::loadPlaylist(const YUViewDomElement &element)
 
   auto scaleR = element.findChildValue("scale.R");
   if (!scaleR.isEmpty())
-    this->componentScale[0] = scaleR.toInt();
+    this->componentScale[0] = scaleR.toDouble();
   auto scaleG = element.findChildValue("scale.G");
   if (!scaleG.isEmpty())
-    this->componentScale[1] = scaleG.toInt();
+    this->componentScale[1] = scaleG.toDouble();
   auto scaleB = element.findChildValue("scale.B");
   if (!scaleB.isEmpty())
-    this->componentScale[2] = scaleB.toInt();
+    this->componentScale[2] = scaleB.toDouble();
   auto scaleA = element.findChildValue("scale.A");
   if (!scaleA.isEmpty())
-    this->componentScale[3] = scaleA.toInt();
+    this->componentScale[3] = scaleA.toDouble();
   auto gamma = element.findChildValue("gamma");
   if (!gamma.isEmpty())
     this->gamma = gamma.toDouble();

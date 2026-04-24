@@ -119,23 +119,47 @@
           </property>
          </widget>
         </item>
-        <item row="2" column="1">
-         <widget class="QSpinBox" name="GScaleSpinBox">
+      <item row="2" column="1">
+       <widget class="QDoubleSpinBox" name="GScaleSpinBox">
           <property name="toolTip">
            <string>Scale every value in the green channel with this factor</string>
           </property>
+        <property name="decimals">
+         <number>4</number>
+        </property>
           <property name="minimum">
-           <number>0</number>
+         <double>0.000000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>1000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.100000000000000</double>
+        </property>
+        <property name="value">
+         <double>1.000000000000000</double>
           </property>
          </widget>
         </item>
-        <item row="1" column="1">
-         <widget class="QSpinBox" name="RScaleSpinBox">
+      <item row="1" column="1">
+       <widget class="QDoubleSpinBox" name="RScaleSpinBox">
           <property name="toolTip">
            <string>Scale every value in the red channel with this factor</string>
           </property>
+        <property name="decimals">
+         <number>4</number>
+        </property>
           <property name="minimum">
-           <number>0</number>
+         <double>0.000000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>1000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.100000000000000</double>
+        </property>
+        <property name="value">
+         <double>1.000000000000000</double>
           </property>
          </widget>
         </item>
@@ -152,13 +176,25 @@
           </property>
          </widget>
         </item>
-        <item row="3" column="1">
-         <widget class="QSpinBox" name="BScaleSpinBox">
+      <item row="3" column="1">
+       <widget class="QDoubleSpinBox" name="BScaleSpinBox">
           <property name="toolTip">
            <string>Scale every value in the blue channel with this factor</string>
           </property>
+        <property name="decimals">
+         <number>4</number>
+        </property>
           <property name="minimum">
-           <number>0</number>
+         <double>0.000000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>1000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.100000000000000</double>
+        </property>
+        <property name="value">
+         <double>1.000000000000000</double>
           </property>
          </widget>
         </item>
@@ -189,13 +225,25 @@
           </property>
          </widget>
         </item>
-        <item row="4" column="1">
-         <widget class="QSpinBox" name="AScaleSpinBox">
+      <item row="4" column="1">
+       <widget class="QDoubleSpinBox" name="AScaleSpinBox">
           <property name="toolTip">
            <string>Scale every value in the alpha channel with this factor</string>
           </property>
+        <property name="decimals">
+         <number>4</number>
+        </property>
+        <property name="minimum">
+         <double>0.000000000000000</double>
+        </property>
+        <property name="maximum">
+         <double>1000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.100000000000000</double>
+        </property>
           <property name="value">
-           <number>1</number>
+         <double>1.000000000000000</double>
           </property>
          </widget>
         </item>

@@ -160,7 +160,7 @@ protected:
   PixelFormatRGB srcPixelFormat;
 
   // Parameters for the RGBA transformation (like scaling, invert)
-  int  componentScale[4]{1, 1, 1, 1};
+  double componentScale[4]{1.0, 1.0, 1.0, 1.0};
   bool componentInvert[4]{};
   double gamma{1.0};
   bool limitedRange{};

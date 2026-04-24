@@ -140,7 +140,7 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
                       unsigned char        *targetBuffer,
                       const Size            frameSize,
                       const bool            componentInvert[4],
-                      const int             componentScale[4],
+                      const double          componentScale[4],
                       const double          gamma,
                       const bool            limitedRange,
                       const bool            outputHasAlpha,
@@ -171,13 +171,15 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
   const auto isBigEndian = bitDepth > 8 && srcPixelFormat.getEndianness() == Endianness::Big;
   for (unsigned i = 0; i < frameSize.width * frameSize.height; i++)
   {
-    auto convertValue =
-      [&isBigEndian, &rightShift](const InValueType sourceData, const int scale, const bool invert)
+    auto       convertValue =
+      [&isBigEndian, &rightShift](const InValueType sourceData,
+                                  const double      scale,
+                                  const bool        invert)
     {
       auto value = static_cast<int64_t>(sourceData[0]);
       if (isBigEndian)
         value = swapBytesEndianness<bitDepth>(value);
-      value = ((value * scale) >> rightShift);
+      value = static_cast<int64_t>((value * scale) / static_cast<double>(1 << rightShift));
       value = functions::clip(value, 0, 255);
       if (invert)
         value = 255 - value;
@@ -274,7 +276,7 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
                            unsigned char        *targetBuffer,
                            const Size            frameSize,
                            const Channel         displayChannel,
-                           const int             scale,
+                           const double          scale,
                            const double          gamma,
                            const bool            invert,
                            const bool            limitedRange)
@@ -297,7 +299,7 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
     auto val = static_cast<int64_t>(src[0]);
     if (bitDepth > 8 && srcPixelFormat.getEndianness() == Endianness::Big)
       val = swapBytesEndianness<bitDepth>(val);
-    val = (val * scale) >> shiftTo8Bit;
+    val = static_cast<int64_t>((val * scale) / static_cast<double>(1 << shiftTo8Bit));
     val = functions::clip(val, 0, 255);
     if (invert)
       val = 255 - val;
@@ -367,7 +369,7 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                            unsigned char        *targetBuffer,
                            const Size            frameSize,
                            const bool            componentInvert[4],
-                           const int             componentScale[4],
+                           const double          componentScale[4],
                            const double          gamma,
                            const bool            limitedRange,
                            const bool            outputHasAlpha,
@@ -425,7 +427,7 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                                             unsigned char        *targetBuffer,
                                             const Size            frameSize,
                                             const Channel         displayChannel,
-                                            const int             scale,
+                                            const double          scale,
                                             const double          gamma,
                                             const bool            invert,
                                             const bool            limitedRange)

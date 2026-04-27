@@ -72,11 +72,13 @@ class FileSource : public QObject
 public:
   FileSource();
 
+  bool         openFile(const QString &filePath);
   virtual bool openFile(const std::filesystem::path &filePath);
 
   virtual std::vector<InfoItem> getFileInfoList() const;
   std::optional<int64_t>        getFileSize() const;
   std::string                   getAbsoluteFilePath() const;
+  QString                       getAbsoluteFilePathQString() const;
   QFile                        *getQFile() { return &this->srcFile; }
   bool                          getAndResetFileChangedFlag();
 

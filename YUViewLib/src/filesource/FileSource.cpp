@@ -48,12 +48,40 @@
 #include <QThread>
 #endif
 
+namespace
+{
+
+std::filesystem::path qStringToPath(const QString &filePath)
+{
+#ifdef Q_OS_WIN
+  return std::filesystem::path(filePath.toStdWString());
+#else
+  return std::filesystem::path(filePath.toStdString());
+#endif
+}
+
+QString pathToQString(const std::filesystem::path &filePath)
+{
+#ifdef Q_OS_WIN
+  return QString::fromStdWString(filePath.wstring());
+#else
+  return QString::fromStdString(filePath.string());
+#endif
+}
+
+} // namespace
+
 FileSource::FileSource()
 {
   connect(&fileWatcher,
           &QFileSystemWatcher::fileChanged,
           this,
           &FileSource::fileSystemWatcherFileChanged);
+}
+
+bool FileSource::openFile(const QString &filePath)
+{
+  return this->openFile(qStringToPath(filePath));
 }
 
 bool FileSource::openFile(const std::filesystem::path &filePath)
@@ -64,7 +92,7 @@ bool FileSource::openFile(const std::filesystem::path &filePath)
   if (this->isFileOpened && this->srcFile.isOpen())
     this->srcFile.close();
 
-  this->srcFile.setFileName(QString::fromStdString(filePath.string()));
+  this->srcFile.setFileName(pathToQString(filePath));
   this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
   if (!this->isFileOpened)
     return false;
@@ -103,7 +131,7 @@ std::vector<InfoItem> FileSource::getFileInfoList() const
 
   // For now we still use the QFileInfo. There is no easy cross platform formatting
   // for the std::filesystem::file_time_type. This is added in C++ 20.
-  QFileInfo fileInfo(QString::fromStdString(this->fullFilePath.string()));
+  QFileInfo fileInfo(pathToQString(this->fullFilePath));
 
   std::vector<InfoItem> infoList;
 
@@ -144,6 +172,11 @@ std::string FileSource::getAbsoluteFilePath() const
   return this->isFileOpened ? this->fullFilePath.string() : "";
 }
 
+QString FileSource::getAbsoluteFilePathQString() const
+{
+  return this->isFileOpened ? pathToQString(this->fullFilePath) : QString();
+}
+
 bool FileSource::getAndResetFileChangedFlag()
 {
   bool b            = this->fileChanged;
@@ -157,9 +190,9 @@ void FileSource::updateFileWatchSetting()
   // The addPath/removePath functions will do nothing if called twice for the same file.
   QSettings settings;
   if (settings.value("WatchFiles", true).toBool())
-    fileWatcher.addPath(QString::fromStdString(this->fullFilePath.string()));
+    fileWatcher.addPath(pathToQString(this->fullFilePath));
   else
-    fileWatcher.removePath(QString::fromStdString(this->fullFilePath.string()));
+    fileWatcher.removePath(pathToQString(this->fullFilePath));
 }
 
 void FileSource::clearFileCache()
@@ -180,7 +213,7 @@ void FileSource::clearFileCache()
       CreateFile(file, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
   CloseHandle(hFile);
 
-  QString qstr = QString::fromStdString(this->fullFilePath.string());
+  QString qstr = pathToQString(this->fullFilePath);
   this->srcFile.setFileName(qstr);
   this->srcFile.open(QIODevice::ReadOnly);
 #endif

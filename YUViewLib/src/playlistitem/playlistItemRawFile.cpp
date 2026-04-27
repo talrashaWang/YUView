@@ -131,7 +131,7 @@ playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
   this->prop.isFileSource          = true;
   this->prop.propertiesWidgetTitle = "Raw File Properties";
 
-  this->dataSource.openFile(std::filesystem::path(rawFilePath.toStdString()));
+  this->dataSource.openFile(rawFilePath);
 
   if (!this->dataSource.isOk())
   {
@@ -488,7 +488,7 @@ bool playlistItemRawFile::parseY4MFile()
 void playlistItemRawFile::setFormatFromFileName()
 {
   const auto fileInfoForGuess = filesource::frameFormatGuess::getFileInfoForGuessFromPath(
-    this->dataSource.getAbsoluteFilePath());
+    std::filesystem::path(this->dataSource.getAbsoluteFilePathQString().toStdWString()));
 
   const auto frameFormat = filesource::frameFormatGuess::guessFrameFormat(fileInfoForGuess);
 
@@ -544,10 +544,9 @@ void playlistItemRawFile::createPropertiesWidget()
 
 void playlistItemRawFile::savePlaylist(QDomElement &root, const QDir &playlistDir) const
 {
-  QUrl fileURL(QString::fromStdString(dataSource.getAbsoluteFilePath()));
+  QUrl fileURL(this->dataSource.getAbsoluteFilePathQString());
   fileURL.setScheme("file");
-  auto relativePath =
-    playlistDir.relativeFilePath(QString::fromStdString(dataSource.getAbsoluteFilePath()));
+  auto relativePath = playlistDir.relativeFilePath(this->dataSource.getAbsoluteFilePathQString());
 
   auto d = YUViewDomElement(root.ownerDocument().createElement("playlistItemRawFile"));
 

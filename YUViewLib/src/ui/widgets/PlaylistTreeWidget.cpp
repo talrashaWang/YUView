@@ -32,6 +32,8 @@
 
 #include "PlaylistTreeWidget.h"
 
+#include <filesystem>
+
 #include <QDebug>
 
 #include <QBuffer>
@@ -66,6 +68,196 @@
 #else
 #define DEBUG_TREE_WIDGET(fmt, ...) ((void)0)
 #endif
+
+static std::filesystem::path qStringToPath(const QString &filePath)
+{
+#ifdef Q_OS_WIN
+  return std::filesystem::path(filePath.toStdWString());
+#else
+  return std::filesystem::path(filePath.toStdString());
+#endif
+}
+
+static std::filesystem::path makeAbsolutePath(const std::filesystem::path &filePath)
+{
+  try
+  {
+    return std::filesystem::absolute(filePath);
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return filePath;
+  }
+}
+
+static std::filesystem::path getPathForFileAccess(const std::filesystem::path &filePath)
+{
+#ifdef Q_OS_WIN
+  auto absolutePath = makeAbsolutePath(filePath).wstring();
+
+  if (absolutePath.rfind(L"\\\\?\\", 0) == 0)
+    return std::filesystem::path(absolutePath);
+
+  if (absolutePath.rfind(L"\\\\", 0) == 0)
+    return std::filesystem::path(L"\\\\?\\UNC\\" + absolutePath.substr(2));
+
+  return std::filesystem::path(L"\\\\?\\" + absolutePath);
+#else
+  return makeAbsolutePath(filePath);
+#endif
+}
+
+static bool pathExists(const QString &filePath)
+{
+  try
+  {
+    return std::filesystem::exists(getPathForFileAccess(qStringToPath(filePath)));
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return false;
+  }
+}
+
+static bool pathIsDirectory(const QString &filePath)
+{
+  try
+  {
+    return std::filesystem::is_directory(getPathForFileAccess(qStringToPath(filePath)));
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return false;
+  }
+}
+
+static QString normalizeDroppedFilePath(QString filePath)
+{
+  filePath = filePath.trimmed();
+
+  if (filePath.startsWith('"') && filePath.endsWith('"') && filePath.size() >= 2)
+    filePath = filePath.mid(1, filePath.size() - 2);
+
+  return filePath;
+}
+
+static QStringList fileListFromUrls(const QList<QUrl> &urls)
+{
+  QStringList fileList;
+  for (const auto &url : urls)
+  {
+    const auto fileName = normalizeDroppedFilePath(url.toLocalFile());
+    if (!fileName.isEmpty())
+      fileList.append(fileName);
+  }
+  return fileList;
+}
+
+#ifdef Q_OS_WIN
+static QStringList parseWindowsMimeFileNames(const QByteArray &data)
+{
+  QStringList fileList;
+
+  if (data.isEmpty())
+    return fileList;
+
+  const auto *wideData = reinterpret_cast<const wchar_t *>(data.constData());
+  const auto wideSize  = data.size() / int(sizeof(wchar_t));
+
+  int start = 0;
+  while (start < wideSize)
+  {
+    const auto length = wcsnlen(wideData + start, wideSize - start);
+    if (length == 0)
+      break;
+
+    fileList.append(QString::fromWCharArray(wideData + start, length));
+    start += length + 1;
+  }
+
+  return fileList;
+}
+
+static QStringList parseWindowsMimeFileNamesAnsi(const QByteArray &data)
+{
+  QStringList fileList;
+
+  if (data.isEmpty())
+    return fileList;
+
+  int start = 0;
+  while (start < data.size())
+  {
+    const auto end = data.indexOf('\0', start);
+    const auto length = (end == -1) ? data.size() - start : end - start;
+    if (length <= 0)
+      break;
+
+    fileList.append(QString::fromLocal8Bit(data.constData() + start, length));
+    start += length + 1;
+  }
+
+  return fileList;
+}
+
+static QStringList fileListFromMimeText(const QString &text)
+{
+  QStringList fileList;
+
+  const auto lines = text.split(QRegExp("[\r\n]+"), Qt::SkipEmptyParts);
+  for (auto line : lines)
+  {
+    line = normalizeDroppedFilePath(line);
+    if (line.startsWith("file:", Qt::CaseInsensitive))
+      line = normalizeDroppedFilePath(QUrl(line).toLocalFile());
+
+    if (!line.isEmpty())
+      fileList.append(line);
+  }
+
+  return fileList;
+}
+
+static QStringList fileListFromWindowsMime(const QMimeData *mimeData)
+{
+  for (const auto &format : mimeData->formats())
+  {
+    if (format.startsWith("application/x-qt-windows-mime") && format.contains("FileNameW"))
+    {
+      const auto fileList = parseWindowsMimeFileNames(mimeData->data(format));
+      if (!fileList.isEmpty())
+        return fileList;
+    }
+
+    if (format.startsWith("application/x-qt-windows-mime") && format.contains("FileName"))
+    {
+      const auto fileList = parseWindowsMimeFileNamesAnsi(mimeData->data(format));
+      if (!fileList.isEmpty())
+        return fileList;
+    }
+  }
+
+  return {};
+}
+#endif
+
+static QStringList droppedFileList(const QMimeData *mimeData)
+{
+  auto fileList = fileListFromUrls(mimeData->urls());
+
+#ifdef Q_OS_WIN
+  if (fileList.isEmpty())
+    fileList = fileListFromWindowsMime(mimeData);
+#endif
+
+  if (fileList.isEmpty() && mimeData->hasText())
+    fileList = fileListFromMimeText(mimeData->text());
+
+  for (auto &filePath : fileList)
+    filePath = normalizeDroppedFilePath(filePath);
+
+  return fileList;
+}
 
 class bufferStatusWidget : public QWidget
 {
@@ -186,7 +378,7 @@ playlistItem *PlaylistTreeWidget::getDropTarget(const QPoint &pos) const
 
 void PlaylistTreeWidget::dragMoveEvent(QDragMoveEvent *event)
 {
-  if (event->mimeData()->hasUrls())
+  if (!droppedFileList(event->mimeData()).isEmpty())
   {
     event->acceptProposedAction();
     return;
@@ -224,7 +416,7 @@ void PlaylistTreeWidget::dragMoveEvent(QDragMoveEvent *event)
 
 void PlaylistTreeWidget::dragEnterEvent(QDragEnterEvent *event)
 {
-  if (event->mimeData()->hasUrls())
+  if (!droppedFileList(event->mimeData()).isEmpty())
     event->acceptProposedAction();
   else // default behavior
     QTreeWidget::dragEnterEvent(event);
@@ -232,15 +424,9 @@ void PlaylistTreeWidget::dragEnterEvent(QDragEnterEvent *event)
 
 void PlaylistTreeWidget::dropEvent(QDropEvent *event)
 {
-  if (event->mimeData()->hasUrls())
+  const auto fileList = droppedFileList(event->mimeData());
+  if (!fileList.isEmpty())
   {
-    QStringList       fileList;
-    const QList<QUrl> urls = event->mimeData()->urls();
-    for (auto &url : urls)
-    {
-      QString fileName = url.toLocalFile();
-      fileList.append(fileName);
-    }
     event->acceptProposedAction();
     // the playlist has been modified and changes are not saved
     isSaved = false;
@@ -733,12 +919,12 @@ void PlaylistTreeWidget::loadFiles(const QStringList &files)
 
   for (auto &fileName : files)
   {
-    if (!(QFile(fileName).exists()))
+    if (!pathExists(fileName))
       continue;
 
     QFileInfo fi(fileName);
 
-    if (fi.isDir())
+    if (pathIsDirectory(fileName))
     {
       // This is a directory. Open all supported files from the directory.
 
@@ -750,7 +936,7 @@ void PlaylistTreeWidget::loadFiles(const QStringList &files)
       for (auto &f : dirFiles)
       {
         QString filePathName = fileName + "/" + f;
-        if ((QFile(filePathName).exists()))
+        if (pathExists(filePathName))
           filesToOpen.append(filePathName);
       }
     }

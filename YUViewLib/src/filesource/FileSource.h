@@ -79,6 +79,7 @@ public:
   std::optional<int64_t>        getFileSize() const;
   std::string                   getAbsoluteFilePath() const;
   QString                       getAbsoluteFilePathQString() const;
+  const std::filesystem::path  &getFilePathForAccess() const { return this->filePathForAccess; }
   QFile                        *getQFile() { return &this->srcFile; }
   bool                          getAndResetFileChangedFlag();
 
@@ -104,6 +105,7 @@ private slots:
 
 protected:
   std::filesystem::path fullFilePath{};
+  std::filesystem::path filePathForAccess{};
   QFile                 srcFile;
   bool                  isFileOpened{};
 

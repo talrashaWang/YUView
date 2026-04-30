@@ -488,7 +488,7 @@ bool playlistItemRawFile::parseY4MFile()
 void playlistItemRawFile::setFormatFromFileName()
 {
   const auto fileInfoForGuess = filesource::frameFormatGuess::getFileInfoForGuessFromPath(
-    std::filesystem::path(this->dataSource.getAbsoluteFilePathQString().toStdWString()));
+    this->dataSource.getFilePathForAccess());
 
   const auto frameFormat = filesource::frameFormatGuess::guessFrameFormat(fileInfoForGuess);
 

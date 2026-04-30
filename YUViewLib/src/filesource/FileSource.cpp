@@ -69,6 +69,35 @@ QString pathToQString(const std::filesystem::path &filePath)
 #endif
 }
 
+std::filesystem::path makeAbsolutePath(const std::filesystem::path &filePath)
+{
+  try
+  {
+    return std::filesystem::absolute(filePath);
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return filePath;
+  }
+}
+
+std::filesystem::path getPathForFileAccess(const std::filesystem::path &filePath)
+{
+#ifdef Q_OS_WIN
+  auto absolutePath = makeAbsolutePath(filePath).wstring();
+
+  if (absolutePath.rfind(L"\\\\?\\", 0) == 0)
+    return std::filesystem::path(absolutePath);
+
+  if (absolutePath.rfind(L"\\\\", 0) == 0)
+    return std::filesystem::path(L"\\\\?\\UNC\\" + absolutePath.substr(2));
+
+  return std::filesystem::path(L"\\\\?\\" + absolutePath);
+#else
+  return makeAbsolutePath(filePath);
+#endif
+}
+
 } // namespace
 
 FileSource::FileSource()
@@ -86,18 +115,23 @@ bool FileSource::openFile(const QString &filePath)
 
 bool FileSource::openFile(const std::filesystem::path &filePath)
 {
-  if (!std::filesystem::is_regular_file(filePath))
+  const auto absolutePath      = makeAbsolutePath(filePath);
+  const auto accessFilePath    = getPathForFileAccess(absolutePath);
+  const auto accessFilePathQStr = pathToQString(accessFilePath);
+
+  if (!std::filesystem::is_regular_file(accessFilePath))
     return false;
 
   if (this->isFileOpened && this->srcFile.isOpen())
     this->srcFile.close();
 
-  this->srcFile.setFileName(pathToQString(filePath));
+  this->srcFile.setFileName(accessFilePathQStr);
   this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
   if (!this->isFileOpened)
     return false;
 
-  this->fullFilePath = filePath;
+  this->fullFilePath     = absolutePath;
+  this->filePathForAccess = accessFilePath;
 
   this->updateFileWatchSetting();
   this->fileChanged = false;
@@ -158,7 +192,7 @@ std::optional<int64_t> FileSource::getFileSize() const
 
   try
   {
-    const auto size = std::filesystem::file_size(this->fullFilePath);
+    const auto size = std::filesystem::file_size(this->filePathForAccess);
     return static_cast<int64_t>(size);
   }
   catch (const std::filesystem::filesystem_error &e)
@@ -209,11 +243,12 @@ void FileSource::clearFileCache()
   this->srcFile.close();
 
   LPCWSTR file = this->fullFilePath.wstring().c_str();
+  LPCWSTR accessFile = this->filePathForAccess.wstring().c_str();
   HANDLE  hFile =
-      CreateFile(file, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
+      CreateFile(accessFile, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
   CloseHandle(hFile);
 
-  QString qstr = pathToQString(this->fullFilePath);
+  QString qstr = pathToQString(this->filePathForAccess);
   this->srcFile.setFileName(qstr);
   this->srcFile.open(QIODevice::ReadOnly);
 #endif

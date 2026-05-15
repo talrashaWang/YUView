@@ -42,6 +42,7 @@
 #include <QDockWidget>
 #include <QInputDialog>
 #include <QMessageBox>
+#include <QScopedValueRollback>
 #include <QtGlobal>
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
 #include <QPainterPath>
@@ -1119,7 +1120,7 @@ void splitViewWidget::setZoomFactor(double zoom)
 {
   MoveAndZoomableView::setZoomFactor(zoom);
 
-  if (this->isMasterView)
+  if (this->isMasterView && !this->suppressZoomSave)
   {
     // We are not calling the function in the other function
     // Save the zoom factor in the currently selected item
@@ -1406,6 +1407,12 @@ void splitViewWidget::currentSelectedItemsChanged(playlistItem *item1, playlistI
   if (!item1 && !item2)
     return;
 
+  if (this->adaptiveScaleToCurrentFrameEnabled)
+  {
+    this->applyAdaptiveScaleToCurrentItem();
+    return;
+  }
+
   QSettings settings;
   bool savePositionAndZoomPerItem = settings.value("SavePositionAndZoomPerItem", false).toBool();
   if (savePositionAndZoomPerItem)
@@ -1430,6 +1437,26 @@ void splitViewWidget::currentSelectedItemsChanged(playlistItem *item1, playlistI
                     << item1->properties().id << " moveOffset " << this->moveOffset << " zoom "
                     << this->zoomFactor);
   }
+}
+
+void splitViewWidget::toggleAdaptiveScaleToCurrentFrame(bool checked)
+{
+  if (checked)
+  {
+    if (!this->captureAdaptiveScaleReference())
+    {
+      const QSignalBlocker blocker(this->actionAdaptiveScaleToCurrentFrame);
+      this->actionAdaptiveScaleToCurrentFrame.setChecked(false);
+      return;
+    }
+
+    this->adaptiveScaleToCurrentFrameEnabled = true;
+    return;
+  }
+
+  this->adaptiveScaleToCurrentFrameEnabled = false;
+  this->adaptiveScaleReferenceItemSize     = QSize();
+  this->adaptiveScaleReferenceZoomFactor   = 1.0;
 }
 
 QImage splitViewWidget::getScreenshot(bool fullItem)
@@ -1761,6 +1788,16 @@ void splitViewWidget::createMenuActions()
   actionZoomBox.setToolTip("Activate the Zoom Box which renders a zoomed portion of the screen and "
                            "shows pixel information.");
 
+  configureAction(this->actionAdaptiveScaleToCurrentFrame,
+                  nullptr,
+                  "Match Playlist Scale to Current Frame",
+                  Checkable(true),
+                  Checked(false),
+                  &splitViewWidget::toggleAdaptiveScaleToCurrentFrame);
+  this->actionAdaptiveScaleToCurrentFrame.setToolTip(
+      "When switching playlist items, scale the new item so it fits into the same on-screen "
+      "frame as the item that was visible when this mode was enabled.");
+
   if (this->isMasterView)
   {
     configureAction(this->actionSeparateView,
@@ -1989,6 +2026,8 @@ void splitViewWidget::addMenuActions(QMenu *menu)
     drawGridMenu->addAction(&action);
 
   menu->addAction(&actionZoomBox);
+  menu->addAction(!isMasterView ? &this->getOtherWidget()->actionAdaptiveScaleToCurrentFrame
+                                : &actionAdaptiveScaleToCurrentFrame);
 
   auto separateViewMenu = menu->addMenu("Separate View");
   separateViewMenu->addAction(!isMasterView ? &this->getOtherWidget()->actionSeparateView
@@ -2021,6 +2060,57 @@ void splitViewWidget::updateTestProgress()
   else
     // Update the dialog progress
     testProgressDialog->setValue(1000 - testLoopCount);
+}
+
+playlistItem *splitViewWidget::getPrimarySelectedItem() const
+{
+  if (!this->playlist)
+    return nullptr;
+
+  const auto items = this->playlist->getSelectedItems();
+  if (items[0] != nullptr)
+    return items[0];
+
+  return items[1];
+}
+
+bool splitViewWidget::captureAdaptiveScaleReference()
+{
+  const auto item = this->getPrimarySelectedItem();
+  if (item == nullptr)
+    return false;
+
+  const auto itemSize = item->getSize();
+  if (!itemSize.isValid())
+    return false;
+
+  this->adaptiveScaleReferenceItemSize   = itemSize;
+  this->adaptiveScaleReferenceZoomFactor = this->zoomFactor;
+  return true;
+}
+
+void splitViewWidget::applyAdaptiveScaleToCurrentItem()
+{
+  const auto item = this->getPrimarySelectedItem();
+  if (item == nullptr || !this->adaptiveScaleReferenceItemSize.isValid())
+    return;
+
+  const auto itemSize = item->getSize();
+  if (!itemSize.isValid())
+    return;
+
+  const auto zoomH = this->adaptiveScaleReferenceZoomFactor *
+                     double(this->adaptiveScaleReferenceItemSize.width()) / itemSize.width();
+  const auto zoomV = this->adaptiveScaleReferenceZoomFactor *
+                     double(this->adaptiveScaleReferenceItemSize.height()) / itemSize.height();
+  const auto newZoom = std::min(zoomH, zoomV);
+
+  if (newZoom < ZOOMINGLIMIT.min || newZoom > ZOOMINGLIMIT.max)
+    return;
+
+  const QScopedValueRollback<bool> rollback(this->suppressZoomSave, true);
+  this->setZoomFactor(newZoom);
+  this->update();
 }
 
 void splitViewWidget::testFinished(bool canceled)

@@ -131,6 +131,7 @@ public slots:
   // Accept the signal from the playlisttreewidget that signals if a new (or two) item was selected.
   // This function will restore the view/position of the items (if enabled)
   void currentSelectedItemsChanged(playlistItem *item1, playlistItem *item2);
+  void toggleAdaptiveScaleToCurrentFrame(bool checked);
 
   void triggerActionSeparateView() { actionSeparateView.trigger(); }
   void toggleFullScreenAction() { actionFullScreen.trigger(); }
@@ -195,6 +196,7 @@ protected:
   QAction                       actionSeparateViewLink;
   QAction                       actionSeparateViewPlaybackBoth;
   QAction                       actionZoomBox;
+  QAction                       actionAdaptiveScaleToCurrentFrame;
   QAction                       actionFullScreen;
 
   void         updateMouseTracking();
@@ -270,6 +272,15 @@ protected:
 
   QColor regularGridColor;
   void   paintRegularGrid(QPainter *painter, playlistItem *item); //!< paint the grid
+
+  bool   adaptiveScaleToCurrentFrameEnabled{false};
+  QSize  adaptiveScaleReferenceItemSize;
+  double adaptiveScaleReferenceZoomFactor{1.0};
+  bool   suppressZoomSave{false};
+
+  playlistItem *getPrimarySelectedItem() const;
+  bool          captureAdaptiveScaleReference();
+  void          applyAdaptiveScaleToCurrentItem();
 
   // Pointers to the playlist tree widget, the playback controller and the VideoCache
   QPointer<PlaylistTreeWidget> playlist;

@@ -39,10 +39,15 @@
 
 #include <QActionGroup>
 #include <QBackingStore>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDockWidget>
+#include <QFormLayout>
 #include <QInputDialog>
+#include <QLabel>
 #include <QMessageBox>
 #include <QScopedValueRollback>
+#include <QSpinBox>
 #include <QtGlobal>
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
 #include <QPainterPath>
@@ -51,6 +56,7 @@
 #include <QPainter>
 #include <QSettings>
 #include <QTextDocument>
+#include <QVBoxLayout>
 
 // The splitter can be grabbed with a certain margin of pixels to the left and right. The margin
 // in pixels is calculated depending on the logical DPI of the user using:
@@ -773,6 +779,61 @@ void splitViewWidget::setDrawZoomBox(bool drawZoomBox, bool setOtherViewIfLinked
 
   if (callUpdate)
     update();
+}
+
+void splitViewWidget::jumpToCoordinates(bool)
+{
+  const auto item = this->getPrimarySelectedItem();
+  if (item == nullptr)
+  {
+    QMessageBox::information(this,
+                             "Jump to coordinates",
+                             "Please select an item from the playlist before jumping to a "
+                             "coordinate.");
+    return;
+  }
+
+  const auto itemSize = item->getSize();
+  if (!itemSize.isValid())
+    return;
+
+  QDialog dialog(this);
+  dialog.setWindowTitle("Jump to coordinates");
+
+  auto layout = new QVBoxLayout(&dialog);
+  auto hint   = new QLabel(
+      QString("Use absolute pixel coordinates. Valid range: X 0-%1, Y 0-%2.")
+          .arg(itemSize.width() - 1)
+          .arg(itemSize.height() - 1),
+      &dialog);
+  hint->setWordWrap(true);
+  layout->addWidget(hint);
+
+  auto formLayout = new QFormLayout;
+  auto spinBoxX   = new QSpinBox(&dialog);
+  auto spinBoxY   = new QSpinBox(&dialog);
+  spinBoxX->setRange(0, itemSize.width() - 1);
+  spinBoxY->setRange(0, itemSize.height() - 1);
+  spinBoxX->setValue(itemSize.width() / 2);
+  spinBoxY->setValue(itemSize.height() / 2);
+  formLayout->addRow("X", spinBoxX);
+  formLayout->addRow("Y", spinBoxY);
+  layout->addLayout(formLayout);
+
+  auto buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+  connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+  connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  layout->addWidget(buttonBox);
+
+  if (dialog.exec() != QDialog::Accepted)
+    return;
+
+  const QPointF newOffset((itemSize.width() / 2.0 - spinBoxX->value() - 0.5) * this->zoomFactor,
+                          (itemSize.height() / 2.0 - spinBoxY->value() - 0.5) *
+                              this->zoomFactor);
+
+  this->setMoveOffset(newOffset);
+  this->update();
 }
 
 void splitViewWidget::paintRegularGrid(QPainter *painter, playlistItem *item)
@@ -1788,6 +1849,17 @@ void splitViewWidget::createMenuActions()
   actionZoomBox.setToolTip("Activate the Zoom Box which renders a zoomed portion of the screen and "
                            "shows pixel information.");
 
+  configureAction(this->actionJumpToCoordinates,
+                  nullptr,
+                  "Jump to Coordinates...",
+                  Checkable(false),
+                  Checked(false),
+                  &splitViewWidget::jumpToCoordinates,
+                  Qt::CTRL | Qt::Key_G);
+  this->actionJumpToCoordinates.setToolTip(
+      "Move the selected absolute pixel coordinate to the center of the view without changing the "
+      "current zoom factor.");
+
   configureAction(this->actionAdaptiveScaleToCurrentFrame,
                   nullptr,
                   "Match Playlist Scale to Current Frame",
@@ -2026,6 +2098,7 @@ void splitViewWidget::addMenuActions(QMenu *menu)
     drawGridMenu->addAction(&action);
 
   menu->addAction(&actionZoomBox);
+  menu->addAction(&actionJumpToCoordinates);
   menu->addAction(!isMasterView ? &this->getOtherWidget()->actionAdaptiveScaleToCurrentFrame
                                 : &actionAdaptiveScaleToCurrentFrame);
 

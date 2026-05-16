@@ -149,6 +149,7 @@ private slots:
   void gridSet128(bool) { setRegularGridSize(128, true, true); }
   void gridSetCustom(bool checked);
   void gridSetColor(bool checked);
+  void jumpToCoordinates(bool checked);
 
   void toggleZoomBox(bool checked);
   void toggleSeparateWindow(bool checked);
@@ -196,6 +197,7 @@ protected:
   QAction                       actionSeparateViewLink;
   QAction                       actionSeparateViewPlaybackBoth;
   QAction                       actionZoomBox;
+  QAction                       actionJumpToCoordinates;
   QAction                       actionAdaptiveScaleToCurrentFrame;
   QAction                       actionFullScreen;
 

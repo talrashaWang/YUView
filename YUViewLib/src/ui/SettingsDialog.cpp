@@ -135,6 +135,11 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
   ui.spinBoxThreadLimit->setEnabled(playbackCaching);
   settings.endGroup();
 
+  settings.beginGroup("SlowLoadCache");
+  ui.groupBoxSlowLoadCache->setChecked(settings.value("Enabled", false).toBool());
+  ui.lineEditSlowLoadCachePath->setText(settings.value("Path", "").toString());
+  settings.endGroup();
+
   // "Decoders" tab
   settings.beginGroup("Decoders");
   ui.lineEditDecoderPath->setText(settings.value("SearchPath", "").toString());
@@ -242,6 +247,26 @@ void SettingsDialog::on_pushButtonDecoderSelectPath_clicked()
     QString path = pathDialog.selectedFiles()[0];
     ui.lineEditDecoderPath->setText(path);
   }
+}
+
+void SettingsDialog::on_pushButtonSlowLoadCacheSelectPath_clicked()
+{
+  auto curDir = QDir(ui.lineEditSlowLoadCachePath->text());
+  if (!curDir.exists())
+    curDir = QDir::current();
+
+  QFileDialog pathDialog(this);
+  pathDialog.setDirectory(curDir);
+  pathDialog.setFileMode(QFileDialog::Directory);
+  pathDialog.setOption(QFileDialog::ShowDirsOnly);
+
+  if (pathDialog.exec())
+    ui.lineEditSlowLoadCachePath->setText(pathDialog.selectedFiles()[0]);
+}
+
+void SettingsDialog::on_pushButtonSlowLoadCacheClearPath_clicked()
+{
+  ui.lineEditSlowLoadCachePath->clear();
 }
 
 QStringList SettingsDialog::getLibraryPath(QString currentFile, QString caption, bool multipleFiles)
@@ -467,6 +492,11 @@ void SettingsDialog::on_pushButtonSave_clicked()
   settings.setValue("PlaybackPauseCaching", ui.checkBoxPausPlaybackForCaching->isChecked());
   settings.setValue("PlaybackCachingEnabled", ui.checkBoxEnablePlaybackCaching->isChecked());
   settings.setValue("PlaybackCachingThreadLimit", ui.spinBoxThreadLimit->value());
+  settings.endGroup();
+
+  settings.beginGroup("SlowLoadCache");
+  settings.setValue("Enabled", ui.groupBoxSlowLoadCache->isChecked());
+  settings.setValue("Path", ui.lineEditSlowLoadCachePath->text().trimmed());
   settings.endGroup();
 
   // "Decoders" tab

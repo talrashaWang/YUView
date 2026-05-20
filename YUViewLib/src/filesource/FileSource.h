@@ -101,17 +101,32 @@ public:
   void clearFileCache();
 
 private slots:
-  void fileSystemWatcherFileChanged(const QString &) { fileChanged = true; }
+  void fileSystemWatcherFileChanged(const QString &path);
 
 protected:
   std::filesystem::path fullFilePath{};
   std::filesystem::path filePathForAccess{};
+  std::filesystem::path activeReadPath{};
   QFile                 srcFile;
   bool                  isFileOpened{};
 
 private:
+  void loadSlowLoadCacheSettings();
+  void cleanupSlowLoadCacheDirectory();
+  void tryUseSlowLoadCache(int64_t bytesRead, qint64 elapsedMs);
+  bool tryActivateExistingSlowLoadCache();
+  bool createAndActivateSlowLoadCache();
+  bool syncSlowLoadCacheWithSource();
+  bool switchReadSource(const std::filesystem::path &newReadPath);
+
   QFileSystemWatcher fileWatcher{};
   bool               fileChanged{};
 
   QMutex readMutex;
+
+  bool    slowLoadCacheEnabled{};
+  QString slowLoadCacheBasePath{};
+  bool    slowLoadCacheDecisionMade{};
+  qint64  slowLoadMeasuredBytes{};
+  qint64  slowLoadMeasuredMs{};
 };

@@ -54,6 +54,8 @@ private slots:
   // Caching threads check box
   void on_checkBoxNrThreads_stateChanged(int newState);
   void on_checkBoxEnablePlaybackCaching_stateChanged(int state);
+  void on_pushButtonSlowLoadCacheSelectPath_clicked();
+  void on_pushButtonSlowLoadCacheClearPath_clicked();
 
   // Colors buttons
   void on_pushButtonEditViewBackgroundColor_clicked();

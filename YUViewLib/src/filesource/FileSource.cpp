@@ -35,8 +35,10 @@
 #include <common/Formatting.h>
 #include <common/Typedef.h>
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QtGlobal>
 #ifdef Q_OS_WIN
@@ -50,6 +52,12 @@
 
 namespace
 {
+
+constexpr auto SLOW_LOAD_CACHE_GROUP                     = "SlowLoadCache";
+constexpr auto SLOW_LOAD_CACHE_SUBDIR                    = "YUViewSlowLoadCache";
+constexpr qint64 SLOW_LOAD_CACHE_CLEANUP_INTERVAL_MS     = 12ll * 60ll * 60ll * 1000ll;
+constexpr qint64 SLOW_LOAD_CACHE_MIN_SAMPLE_BYTES        = 4ll * 1024ll * 1024ll;
+constexpr qint64 SLOW_LOAD_CACHE_MIN_SPEED_BYTES_PER_SEC = 10ll * 1024ll * 1024ll;
 
 std::filesystem::path qStringToPath(const QString &filePath)
 {
@@ -98,6 +106,38 @@ std::filesystem::path getPathForFileAccess(const std::filesystem::path &filePath
 #endif
 }
 
+QString getSlowLoadCacheRootPath(const QString &basePath)
+{
+  if (basePath.isEmpty())
+    return {};
+
+  return QDir(basePath).filePath(QString::fromLatin1(SLOW_LOAD_CACHE_SUBDIR));
+}
+
+QString createSlowLoadCacheFileName(const std::filesystem::path &sourcePath)
+{
+  const auto sourceQString = pathToQString(sourcePath);
+  const auto sourceHash = QCryptographicHash::hash(sourceQString.toUtf8(), QCryptographicHash::Md5)
+                              .toHex();
+  const auto fileName = QFileInfo(sourceQString).fileName();
+  return QStringLiteral("%1_%2").arg(QString::fromLatin1(sourceHash), fileName);
+}
+
+bool areCacheAndSourceMatching(const std::filesystem::path &sourcePath,
+                               const std::filesystem::path &cachePath)
+{
+  try
+  {
+    return std::filesystem::exists(cachePath) &&
+           std::filesystem::file_size(sourcePath) == std::filesystem::file_size(cachePath) &&
+           std::filesystem::last_write_time(cachePath) >= std::filesystem::last_write_time(sourcePath);
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return false;
+  }
+}
+
 } // namespace
 
 FileSource::FileSource()
@@ -115,8 +155,8 @@ bool FileSource::openFile(const QString &filePath)
 
 bool FileSource::openFile(const std::filesystem::path &filePath)
 {
-  const auto absolutePath      = makeAbsolutePath(filePath);
-  const auto accessFilePath    = getPathForFileAccess(absolutePath);
+  const auto absolutePath       = makeAbsolutePath(filePath);
+  const auto accessFilePath     = getPathForFileAccess(absolutePath);
   const auto accessFilePathQStr = pathToQString(accessFilePath);
 
   if (!std::filesystem::is_regular_file(accessFilePath))
@@ -130,8 +170,13 @@ bool FileSource::openFile(const std::filesystem::path &filePath)
   if (!this->isFileOpened)
     return false;
 
-  this->fullFilePath     = absolutePath;
+  this->fullFilePath      = absolutePath;
   this->filePathForAccess = accessFilePath;
+  this->activeReadPath    = accessFilePath;
+
+  this->loadSlowLoadCacheSettings();
+  this->cleanupSlowLoadCacheDirectory();
+  this->tryActivateExistingSlowLoadCache();
 
   this->updateFileWatchSetting();
   this->fileChanged = false;
@@ -152,10 +197,19 @@ int64_t FileSource::readBytes(QByteArray &targetBuffer, int64_t startPos, int64_
   QThread::msleep(50);
 #endif
 
+  QElapsedTimer elapsedTimer;
+  elapsedTimer.start();
+
+  int64_t bytesRead = 0;
   // lock the seek and read function
-  QMutexLocker locker(&this->readMutex);
-  this->srcFile.seek(startPos);
-  return this->srcFile.read(targetBuffer.data(), nrBytes);
+  {
+    QMutexLocker locker(&this->readMutex);
+    this->srcFile.seek(startPos);
+    bytesRead = this->srcFile.read(targetBuffer.data(), nrBytes);
+  }
+
+  this->tryUseSlowLoadCache(bytesRead, elapsedTimer.elapsed());
+  return bytesRead;
 }
 
 std::vector<InfoItem> FileSource::getFileInfoList() const
@@ -179,8 +233,9 @@ std::vector<InfoItem> FileSource::getFileInfoList() const
   infoList.emplace_back("Time Modified",
                         fileInfo.lastModified().toString("yyyy-MM-dd hh:mm:ss").toStdString());
 
-  if (const auto size = this->getFileSize())
-    infoList.emplace_back("Nr Bytes", to_string(this->getFileSize()));
+  const auto size = this->getFileSize();
+  if (size.has_value())
+    infoList.emplace_back("Nr Bytes", to_string(size));
 
   return infoList;
 }
@@ -218,6 +273,16 @@ bool FileSource::getAndResetFileChangedFlag()
   return b;
 }
 
+void FileSource::fileSystemWatcherFileChanged(const QString &)
+{
+  this->fileChanged = true;
+
+  // QFileSystemWatcher can drop the watched path after a change notification.
+  this->updateFileWatchSetting();
+
+  this->syncSlowLoadCacheWithSource();
+}
+
 void FileSource::updateFileWatchSetting()
 {
   // Install a file watcher if file watching is active in the settings.
@@ -243,13 +308,232 @@ void FileSource::clearFileCache()
   this->srcFile.close();
 
   LPCWSTR file = this->fullFilePath.wstring().c_str();
-  LPCWSTR accessFile = this->filePathForAccess.wstring().c_str();
+  LPCWSTR accessFile = this->activeReadPath.wstring().c_str();
   HANDLE  hFile =
       CreateFile(accessFile, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
   CloseHandle(hFile);
 
-  QString qstr = pathToQString(this->filePathForAccess);
+  QString qstr = pathToQString(this->activeReadPath);
   this->srcFile.setFileName(qstr);
   this->srcFile.open(QIODevice::ReadOnly);
 #endif
+}
+
+void FileSource::loadSlowLoadCacheSettings()
+{
+  QSettings settings;
+  settings.beginGroup(QString::fromLatin1(SLOW_LOAD_CACHE_GROUP));
+  this->slowLoadCacheEnabled      = settings.value("Enabled", false).toBool();
+  this->slowLoadCacheBasePath     = settings.value("Path", "").toString();
+  this->slowLoadCacheDecisionMade = false;
+  this->slowLoadMeasuredBytes     = 0;
+  this->slowLoadMeasuredMs        = 0;
+  settings.endGroup();
+
+  if (this->slowLoadCacheBasePath.trimmed().isEmpty())
+    this->slowLoadCacheEnabled = false;
+}
+
+void FileSource::cleanupSlowLoadCacheDirectory()
+{
+  if (!this->slowLoadCacheEnabled)
+    return;
+
+  QSettings settings;
+  settings.beginGroup(QString::fromLatin1(SLOW_LOAD_CACHE_GROUP));
+
+  const auto nowUtc      = QDateTime::currentDateTimeUtc();
+  const auto lastCleanup = settings.value("LastCleanupUtc").toDateTime();
+  if (lastCleanup.isValid() && lastCleanup.msecsTo(nowUtc) < SLOW_LOAD_CACHE_CLEANUP_INTERVAL_MS)
+  {
+    settings.endGroup();
+    return;
+  }
+
+  const auto cacheRootPath = getSlowLoadCacheRootPath(this->slowLoadCacheBasePath);
+  if (!cacheRootPath.isEmpty())
+  {
+    QDir cacheRoot(cacheRootPath);
+    if (cacheRoot.exists())
+      cacheRoot.removeRecursively();
+
+    QDir().mkpath(cacheRootPath);
+  }
+
+  settings.setValue("LastCleanupUtc", nowUtc);
+  settings.endGroup();
+}
+
+void FileSource::tryUseSlowLoadCache(int64_t bytesRead, qint64 elapsedMs)
+{
+  if (!this->slowLoadCacheEnabled || this->slowLoadCacheDecisionMade || bytesRead <= 0)
+    return;
+
+  if (elapsedMs <= 0)
+    elapsedMs = 1;
+
+  this->slowLoadMeasuredBytes += bytesRead;
+  this->slowLoadMeasuredMs += elapsedMs;
+
+  if (this->slowLoadMeasuredBytes < SLOW_LOAD_CACHE_MIN_SAMPLE_BYTES)
+    return;
+
+  this->slowLoadCacheDecisionMade = true;
+
+  const auto measuredSpeed = (this->slowLoadMeasuredBytes * 1000ll) / this->slowLoadMeasuredMs;
+  if (measuredSpeed < SLOW_LOAD_CACHE_MIN_SPEED_BYTES_PER_SEC)
+    this->createAndActivateSlowLoadCache();
+}
+
+bool FileSource::tryActivateExistingSlowLoadCache()
+{
+  if (!this->slowLoadCacheEnabled)
+    return false;
+
+  const auto cacheRootPath = getSlowLoadCacheRootPath(this->slowLoadCacheBasePath);
+  if (cacheRootPath.isEmpty())
+    return false;
+
+  const auto cacheFilePath = QDir(cacheRootPath).filePath(createSlowLoadCacheFileName(this->fullFilePath));
+  const auto cacheNativePath = makeAbsolutePath(qStringToPath(cacheFilePath));
+  const auto cacheAccessPath = getPathForFileAccess(cacheNativePath);
+
+  if (!areCacheAndSourceMatching(this->filePathForAccess, cacheAccessPath))
+    return false;
+
+  this->slowLoadCacheDecisionMade = true;
+  return this->switchReadSource(cacheAccessPath);
+}
+
+bool FileSource::createAndActivateSlowLoadCache()
+{
+  if (!this->slowLoadCacheEnabled)
+    return false;
+
+  const auto cacheRootPath = getSlowLoadCacheRootPath(this->slowLoadCacheBasePath);
+  if (cacheRootPath.isEmpty())
+    return false;
+
+  QDir().mkpath(cacheRootPath);
+
+  const auto cacheFilePath = QDir(cacheRootPath).filePath(createSlowLoadCacheFileName(this->fullFilePath));
+  const auto cacheNativePath = makeAbsolutePath(qStringToPath(cacheFilePath));
+  const auto cacheAccessPath = getPathForFileAccess(cacheNativePath);
+
+  try
+  {
+    if (!areCacheAndSourceMatching(this->filePathForAccess, cacheAccessPath))
+    {
+      std::error_code errorCode;
+      std::filesystem::remove(cacheAccessPath, errorCode);
+
+      if (!std::filesystem::copy_file(this->filePathForAccess,
+                                      cacheAccessPath,
+                                      std::filesystem::copy_options::overwrite_existing,
+                                      errorCode))
+        return false;
+    }
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return false;
+  }
+
+  return this->switchReadSource(cacheAccessPath);
+}
+
+bool FileSource::syncSlowLoadCacheWithSource()
+{
+  if (!this->slowLoadCacheEnabled)
+    return false;
+
+  const auto cacheRootPath = getSlowLoadCacheRootPath(this->slowLoadCacheBasePath);
+  if (cacheRootPath.isEmpty())
+    return false;
+
+  const auto cacheFilePath = QDir(cacheRootPath).filePath(createSlowLoadCacheFileName(this->fullFilePath));
+  const auto cacheNativePath = makeAbsolutePath(qStringToPath(cacheFilePath));
+  const auto cacheAccessPath = getPathForFileAccess(cacheNativePath);
+
+  if (!std::filesystem::exists(cacheAccessPath))
+    return false;
+
+  QMutexLocker locker(&this->readMutex);
+
+  const auto wasReadingFromCache = (this->activeReadPath == cacheAccessPath);
+  const auto oldPosition         = this->srcFile.pos();
+
+  if (wasReadingFromCache)
+    this->srcFile.close();
+
+  try
+  {
+    std::error_code errorCode;
+    std::filesystem::remove(cacheAccessPath, errorCode);
+
+    if (!std::filesystem::copy_file(this->filePathForAccess,
+                                    cacheAccessPath,
+                                    std::filesystem::copy_options::overwrite_existing,
+                                    errorCode))
+    {
+      if (wasReadingFromCache)
+      {
+        this->srcFile.setFileName(pathToQString(this->activeReadPath));
+        this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
+        if (this->isFileOpened && oldPosition >= 0)
+          this->srcFile.seek(oldPosition);
+      }
+      return false;
+    }
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    if (wasReadingFromCache)
+    {
+      this->srcFile.setFileName(pathToQString(this->activeReadPath));
+      this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
+      if (this->isFileOpened && oldPosition >= 0)
+        this->srcFile.seek(oldPosition);
+    }
+    return false;
+  }
+
+  if (wasReadingFromCache)
+  {
+    this->srcFile.setFileName(pathToQString(cacheAccessPath));
+    this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
+    if (this->isFileOpened && oldPosition >= 0)
+      this->srcFile.seek(oldPosition);
+  }
+
+  return true;
+}
+
+bool FileSource::switchReadSource(const std::filesystem::path &newReadPath)
+{
+  QMutexLocker locker(&this->readMutex);
+
+  const auto newReadPathQStr = pathToQString(newReadPath);
+  if (newReadPathQStr.isEmpty())
+    return false;
+
+  const auto fallbackPath = this->activeReadPath;
+  const auto oldPosition  = this->srcFile.pos();
+
+  this->srcFile.close();
+  this->srcFile.setFileName(newReadPathQStr);
+  if (!this->srcFile.open(QIODevice::ReadOnly))
+  {
+    this->srcFile.setFileName(pathToQString(fallbackPath));
+    this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
+    if (this->isFileOpened && oldPosition >= 0)
+      this->srcFile.seek(oldPosition);
+    return false;
+  }
+
+  this->activeReadPath = newReadPath;
+  this->isFileOpened   = true;
+  if (oldPosition >= 0)
+    this->srcFile.seek(oldPosition);
+  return true;
 }

@@ -772,6 +772,72 @@
         </widget>
        </item>
        <item>
+        <widget class="QGroupBox" name="groupBoxSlowLoadCache">
+         <property name="toolTip">
+          <string>When file access becomes very slow, YUView can copy the source into a local cache directory and continue reading from there. The cache directory is cleaned automatically every 12 hours.</string>
+         </property>
+         <property name="whatsThis">
+          <string>When file access becomes very slow, YUView can copy the source into a local cache directory and continue reading from there. The cache directory is cleaned automatically every 12 hours.</string>
+         </property>
+         <property name="title">
+          <string>Slow loading disk cache</string>
+         </property>
+         <property name="checkable">
+          <bool>true</bool>
+         </property>
+         <layout class="QGridLayout" name="gridLayoutSlowLoadCache">
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelSlowLoadCachePath">
+            <property name="text">
+             <string>Cache base path</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLineEdit" name="lineEditSlowLoadCachePath">
+            <property name="toolTip">
+             <string>Select the base path where YUView should create its slow loading cache folder.</string>
+            </property>
+            <property name="whatsThis">
+             <string>Select the base path where YUView should create its slow loading cache folder.</string>
+            </property>
+            <property name="readOnly">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <widget class="QPushButton" name="pushButtonSlowLoadCacheSelectPath">
+            <property name="text">
+             <string>...</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="3">
+           <widget class="QPushButton" name="pushButtonSlowLoadCacheClearPath">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="icon">
+             <iconset resource="../images/images.qrc">
+              <normaloff>:/img_x.png</normaloff>:/img_x.png</iconset>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0" colspan="4">
+           <widget class="QLabel" name="labelSlowLoadCacheInfo">
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+            <property name="text">
+             <string>YUView creates and cleans its own subfolder below the selected path. Slow-load detection uses an internal threshold and only switches to the disk cache when the measured read speed stays low.</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
         <spacer name="verticalSpacerCaching">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
@@ -1423,6 +1489,10 @@
   <tabstop>checkBoxPausPlaybackForCaching</tabstop>
   <tabstop>checkBoxEnablePlaybackCaching</tabstop>
   <tabstop>spinBoxThreadLimit</tabstop>
+  <tabstop>groupBoxSlowLoadCache</tabstop>
+  <tabstop>lineEditSlowLoadCachePath</tabstop>
+  <tabstop>pushButtonSlowLoadCacheSelectPath</tabstop>
+  <tabstop>pushButtonSlowLoadCacheClearPath</tabstop>
   <tabstop>lineEditDecoderPath</tabstop>
   <tabstop>pushButtonDecoderSelectPath</tabstop>
   <tabstop>pushButtonDecoderClearPath</tabstop>

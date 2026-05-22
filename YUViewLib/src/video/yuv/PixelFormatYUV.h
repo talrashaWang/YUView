@@ -201,13 +201,15 @@ public:
                  PlaneOrder  planeOrder    = PlaneOrder::YUV,
                  bool        bigEndian     = false,
                  Offset      chromaOffset  = {},
-                 bool        uvInterleaved = false);
+                 bool        uvInterleaved = false,
+                 SampleType  sampleType    = SampleType::Integer);
   PixelFormatYUV(Subsampling  subsampling,
                  unsigned     bitsPerSample,
                  PackingOrder packingOrder,
                  bool         bytePacking  = false,
                  bool         bigEndian    = false,
-                 Offset       chromaOffset = {});
+                 Offset       chromaOffset = {},
+                 SampleType   sampleType   = SampleType::Integer);
   PixelFormatYUV(PredefinedPixelFormat predefinedPixelFormat);
 
   std::optional<PredefinedPixelFormat> getPredefinedFormat() const;
@@ -225,6 +227,8 @@ public:
   bool        isChromaSubsampled() const;
 
   unsigned getBitsPerSample() const;
+  SampleType getSampleType() const { return this->sampleType; }
+  unsigned   getBytesPerSample() const;
   bool     isBigEndian() const;
   bool     isPlanar() const;
   bool     hasAlpha() const;
@@ -253,6 +257,7 @@ private:
   unsigned    bitsPerSample{};
   bool        bigEndian{};
   bool        planar{};
+  SampleType  sampleType{SampleType::Integer};
 
   // The chroma offset in x and y direction. The vales (0...4) define the offsets [0, 1/2, 1, 3/2]
   // samples towards the right and bottom.

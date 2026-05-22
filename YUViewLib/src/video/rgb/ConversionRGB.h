@@ -59,7 +59,10 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                            const double          gamma,
                            const bool            limitedRange,
                            const bool            convertAlpha,
-                           const bool            premultiplyAlpha);
+                           const bool            premultiplyAlpha,
+                           const bool            autoScaleFloat = false,
+                           const double          floatMap0 = 0.0,
+                           const double          floatMap255 = 255.0);
 
 void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                                             const PixelFormatRGB &srcPixelFormat,
@@ -69,7 +72,10 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                                             const double          scale,
                                             const double          gamma,
                                             const bool            invert,
-                                            const bool            limitedRange);
+                                            const bool            limitedRange,
+                                            const bool            autoScaleFloat = false,
+                                            const double          floatMap0 = 0.0,
+                                            const double          floatMap255 = 255.0);
 
 rgba_t getPixelValueFromBuffer(const QByteArray     &sourceBuffer,
                                const PixelFormatRGB &srcPixelFormat,

@@ -37,10 +37,38 @@
 namespace video::yuv
 {
 
+namespace
+{
+
+void populateBitDepthsForSampleType(Ui::CustomYUVFormatDialog &ui, SampleType sampleType)
+{
+  const auto currentText = ui.comboBoxBitDepth->currentText();
+
+  ui.comboBoxBitDepth->clear();
+  if (sampleType == SampleType::Integer)
+  {
+    for (auto bitDepth : BitDepthList)
+      ui.comboBoxBitDepth->addItem(QString("%1").arg(bitDepth));
+  }
+  else if (sampleType == SampleType::UInt32)
+  {
+    for (unsigned bitDepth = 1; bitDepth <= 32; ++bitDepth)
+      ui.comboBoxBitDepth->addItem(QString("%1").arg(bitDepth));
+  }
+  else
+    ui.comboBoxBitDepth->addItem(QStringLiteral("32"));
+
+  const auto index = ui.comboBoxBitDepth->findText(currentText);
+  ui.comboBoxBitDepth->setCurrentIndex(index >= 0 ? index : 0);
+}
+
+} // namespace
+
 videoHandlerYUVCustomFormatDialog::videoHandlerYUVCustomFormatDialog(
     const PixelFormatYUV &yuvFormat)
 {
   this->ui.setupUi(this);
+  this->ui.comboBoxSampleType->addItems(functions::toQStringList(SampleTypeMapper.getNames()));
 
   // Fill the comboBoxes and set all values correctly from the given yuvFormat
 
@@ -60,13 +88,13 @@ videoHandlerYUVCustomFormatDialog::videoHandlerYUVCustomFormatDialog(
   }
 
   // Bit depth
-
-  for (auto bitDepth : BitDepthList)
-    this->ui.comboBoxBitDepth->addItem(QString("%1").arg(bitDepth));
+  this->ui.comboBoxSampleType->setCurrentIndex(
+      int(SampleTypeMapper.indexOf(yuvFormat.getSampleType())));
+  populateBitDepthsForSampleType(this->ui, yuvFormat.getSampleType());
   {
-    const auto idx = vectorIndexOf(BitDepthList, yuvFormat.getBitsPerSample());
-    this->ui.comboBoxBitDepth->setCurrentIndex(idx ? static_cast<int>(*idx) : 0);
-    this->ui.comboBoxEndianness->setEnabled(idx.has_value());
+    const auto idx = this->ui.comboBoxBitDepth->findText(QString::number(yuvFormat.getBitsPerSample()));
+    this->ui.comboBoxBitDepth->setCurrentIndex(idx >= 0 ? idx : 0);
+    this->ui.comboBoxEndianness->setEnabled(yuvFormat.getBytesPerSample() > 1);
   }
 
   // Endianness
@@ -171,9 +199,17 @@ PixelFormatYUV videoHandlerYUVCustomFormatDialog::getSelectedYUVFormat() const
     return {};
 
   const auto bitDepthIndex = this->ui.comboBoxBitDepth->currentIndex();
-  if (bitDepthIndex < 0 || bitDepthIndex >= int(BitDepthList.size()))
+  if (bitDepthIndex < 0)
     return {};
-  const auto bitsPerSample = BitDepthList.at(unsigned(bitDepthIndex));
+  bool ok = false;
+  const auto bitsPerSample = this->ui.comboBoxBitDepth->currentText().toUInt(&ok);
+  if (!ok)
+    return {};
+
+  auto sampleType = SampleType::Integer;
+  if (const auto sampleTypeValue = SampleTypeMapper.getValueAt(
+          static_cast<std::size_t>(this->ui.comboBoxSampleType->currentIndex())))
+    sampleType = *sampleTypeValue;
 
   const auto bigEndian    = (this->ui.comboBoxEndianness->currentIndex() == 0);
   const auto chromaOffset = Offset({this->ui.comboBoxChromaOffsetX->currentIndex(),
@@ -192,7 +228,7 @@ PixelFormatYUV videoHandlerYUVCustomFormatDialog::getSelectedYUVFormat() const
     const auto uvInterleaved = this->ui.checkBoxUVInterleaved->isChecked();
 
     return PixelFormatYUV(
-        *subsampling, bitsPerSample, *planeOrder, bigEndian, chromaOffset, uvInterleaved);
+      *subsampling, bitsPerSample, *planeOrder, bigEndian, chromaOffset, uvInterleaved, sampleType);
   }
   else
   {
@@ -205,15 +241,28 @@ PixelFormatYUV videoHandlerYUVCustomFormatDialog::getSelectedYUVFormat() const
     const auto bytePacking  = (this->ui.checkBoxBytePacking->isChecked());
 
     return PixelFormatYUV(
-        *subsampling, bitsPerSample, packingOrder, bytePacking, bigEndian, chromaOffset);
+        *subsampling, bitsPerSample, packingOrder, bytePacking, bigEndian, chromaOffset, sampleType);
   }
 }
 
 void videoHandlerYUVCustomFormatDialog::on_comboBoxBitDepth_currentIndexChanged(int idx)
 {
   // Endianness only makes sense when the bit depth is > 8bit.
-  const bool bitDepth8 = (idx == 0);
-  this->ui.comboBoxEndianness->setEnabled(!bitDepth8);
+  Q_UNUSED(idx)
+  bool ok = false;
+  const auto bitDepth = this->ui.comboBoxBitDepth->currentText().toUInt(&ok);
+  this->ui.comboBoxEndianness->setEnabled(ok && bitDepth > 8);
+}
+
+void videoHandlerYUVCustomFormatDialog::on_comboBoxSampleType_currentIndexChanged(int idx)
+{
+  const auto sampleType = SampleTypeMapper.getValueAt(static_cast<std::size_t>(idx));
+  if (!sampleType)
+    return;
+
+  populateBitDepthsForSampleType(this->ui, *sampleType);
+  this->ui.comboBoxEndianness->setEnabled(*sampleType != SampleType::Integer ||
+                                          this->ui.comboBoxBitDepth->currentText().toUInt() > 8);
 }
 
 } // namespace video::yuv

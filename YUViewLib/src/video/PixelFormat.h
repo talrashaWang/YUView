@@ -69,6 +69,25 @@ enum class TextRendering
   Black
 };
 
+enum class SampleType
+{
+  Integer,
+  UInt32,
+  Float32
+};
+
+constexpr EnumMapper<SampleType, 3> SampleTypeMapper = {
+    std::make_pair(SampleType::Integer, "integer"),
+    std::make_pair(SampleType::UInt32, "u32"),
+    std::make_pair(SampleType::Float32, "float")};
+
+struct SampleRangeMapping
+{
+  bool   autoScale{false};
+  double map0{0.0};
+  double map255{255.0};
+};
+
 } // namespace video
 
 Q_DECLARE_METATYPE(video::DataLayout);

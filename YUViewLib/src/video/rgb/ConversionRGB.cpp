@@ -33,10 +33,10 @@
 #include "ConversionRGB.h"
 
 #include <cmath>
+#include <cstring>
+#include <limits>
 
 #include <video/LimitedRangeToFullRange.h>
-
-#include "ConversionFunctions.h"
 
 namespace video::rgb
 {
@@ -49,6 +49,12 @@ using UintValueType =
   typename std::conditional_t<bitDepth == 8,
                               uint8_t *,
                               std::conditional_t<bitDepth == 16, uint16_t *, uint32_t *>>;
+
+struct FloatMappingRange
+{
+  double min{0.0};
+  double max{255.0};
+};
 
 template <int bitDepth, typename T> T swapBytesEndianess(const T &val)
 {
@@ -73,6 +79,100 @@ inline int applyGamma8Bit(const int value, const double gamma)
   return int(std::pow(double(value) / 255.0, gamma) * 255.0);
 }
 
+template <int bitDepth> double readRawSampleAsDouble(const UintValueType<bitDepth> sourceData,
+                                                     const PixelFormatRGB &        srcPixelFormat)
+{
+  if (srcPixelFormat.getSampleType() == SampleType::Float32)
+  {
+    if constexpr (bitDepth != 32)
+      throw std::invalid_argument("Float RGB input is only supported for 32-bit storage.");
+
+    if constexpr (bitDepth == 32)
+    {
+      uint32_t rawValue = sourceData[0];
+      if (srcPixelFormat.getEndianess() == Endianness::Big)
+        rawValue = swapBytesEndianess<bitDepth>(rawValue);
+
+      float floatValue;
+      std::memcpy(&floatValue, &rawValue, sizeof(floatValue));
+      return floatValue;
+    }
+  }
+
+  auto value = static_cast<uint64_t>(sourceData[0]);
+  if (bitDepth > 8 && srcPixelFormat.getEndianess() == Endianness::Big)
+    value = swapBytesEndianess<bitDepth>(value);
+  return static_cast<double>(value);
+}
+
+template <int bitDepth>
+FloatMappingRange determineFloatMappingRange(const QByteArray &    sourceBuffer,
+                                             const PixelFormatRGB &srcPixelFormat,
+                                             const Size            frameSize,
+                                             const bool            outputHasAlpha,
+                                             const bool            autoScaleFloat,
+                                             const double          floatMap0,
+                                             const double          floatMap255)
+{
+  if (!autoScaleFloat)
+    return {floatMap0, floatMap255};
+
+  const auto offsetToNextValue =
+      srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.nrChannels();
+  using InValueType = UintValueType<bitDepth>;
+
+  const auto rawData = (InValueType)sourceBuffer.data();
+  auto       srcR    = rawData + getOffsetToFirstByteOfComponent(Channel::Red, srcPixelFormat, frameSize);
+  auto       srcG    = rawData + getOffsetToFirstByteOfComponent(Channel::Green, srcPixelFormat, frameSize);
+  auto       srcB    = rawData + getOffsetToFirstByteOfComponent(Channel::Blue, srcPixelFormat, frameSize);
+
+  InValueType srcA = nullptr;
+  if (outputHasAlpha && srcPixelFormat.hasAlpha())
+  {
+    auto offsetA = srcPixelFormat.getChannelPosition(Channel::Alpha);
+    if (srcPixelFormat.getDataLayout() == DataLayout::Planar)
+      offsetA *= frameSize.width * frameSize.height;
+    srcA = rawData + offsetA;
+  }
+
+  double minValue = std::numeric_limits<double>::max();
+  double maxValue = std::numeric_limits<double>::lowest();
+
+  for (unsigned i = 0; i < frameSize.width * frameSize.height; ++i)
+  {
+    for (auto src : {srcR, srcG, srcB})
+    {
+      const auto value = readRawSampleAsDouble<bitDepth>(src, srcPixelFormat);
+      minValue         = std::min(minValue, value);
+      maxValue         = std::max(maxValue, value);
+    }
+    if (srcA)
+    {
+      const auto value = readRawSampleAsDouble<bitDepth>(srcA, srcPixelFormat);
+      minValue         = std::min(minValue, value);
+      maxValue         = std::max(maxValue, value);
+      srcA += offsetToNextValue;
+    }
+
+    srcR += offsetToNextValue;
+    srcG += offsetToNextValue;
+    srcB += offsetToNextValue;
+  }
+
+  if (minValue == std::numeric_limits<double>::max() || maxValue == std::numeric_limits<double>::lowest())
+    return {0.0, 255.0};
+  return {minValue, maxValue};
+}
+
+inline int mapFloatTo8Bit(const double value, const FloatMappingRange &mappingRange)
+{
+  if (mappingRange.max == mappingRange.min)
+    return value >= mappingRange.max ? 255 : 0;
+
+  const auto normalized = ((value - mappingRange.min) * 255.0) / (mappingRange.max - mappingRange.min);
+  return functions::clip(static_cast<int>(std::lround(normalized)), 0, 255);
+}
+
 int getOffsetToFirstByteOfComponent(const Channel         channel,
                                     const PixelFormatRGB &pixelFormat,
                                     const Size            frameSize)
@@ -81,54 +181,6 @@ int getOffsetToFirstByteOfComponent(const Channel         channel,
   if (pixelFormat.getDataLayout() == DataLayout::Planar)
     offset *= frameSize.width * frameSize.height;
   return offset;
-}
-
-void convertRGB565ToARGB(const QByteArray     &sourceBuffer,
-                         const PixelFormatRGB &srcPixelFormat,
-                         unsigned char        *targetBuffer,
-                         const Size            frameSize,
-                         const bool            componentInvert[4],
-                         const int             componentScale[4],
-                         const bool            limitedRange)
-{
-  auto       rawData    = reinterpret_cast<const unsigned char *>(sourceBuffer.data());
-  const auto endianness = srcPixelFormat.getEndianness();
-
-  for (unsigned i = 0; i < frameSize.width * frameSize.height; i++)
-  {
-    auto [r, g, b, a] = extractRGB565Value(rawData, endianness);
-
-    // Scale from 565 to 8 bit
-    r = r << 3;
-    g = g << 2;
-    b = b << 3;
-
-    r = functions::clip(r * componentScale[0], 0, 255);
-    g = functions::clip(g * componentScale[1], 0, 255);
-    b = functions::clip(b * componentScale[2], 0, 255);
-
-    if (componentInvert[0])
-      r = (255 - r);
-    if (componentInvert[1])
-      g = (255 - g);
-    if (componentInvert[2])
-      b = (255 - b);
-
-    if (limitedRange)
-    {
-      r = LimitedRangeToFullRange.at(r);
-      g = LimitedRangeToFullRange.at(g);
-      b = LimitedRangeToFullRange.at(b);
-    }
-
-    targetBuffer[0] = b;
-    targetBuffer[1] = g;
-    targetBuffer[2] = r;
-    targetBuffer[3] = a;
-
-    rawData += 2;
-    targetBuffer += 4;
-  }
 }
 
 // Convert the input format to the output RGBA format. Apply inversion, scaling,
@@ -144,14 +196,24 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
                       const double          gamma,
                       const bool            limitedRange,
                       const bool            outputHasAlpha,
-                      const bool            premultiplyAlpha)
+                      const bool            premultiplyAlpha,
+                      const bool            autoScaleFloat,
+                      const double          floatMap0,
+                      const double          floatMap255)
 {
-  const int  rightShift = bitDepth == 8 ? 0 : (srcPixelFormat.getBitsPerComponent() - 8);
+  const int  rightShift = bitDepth == 8 ? 0 : (srcPixelFormat.getBitsPerSample() - 8);
   const auto offsetToNextValue =
-    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.getNrChannels();
+    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.nrChannels();
 
   using InValueType   = UintValueType<bitDepth>;
   const auto setAlpha = outputHasAlpha && srcPixelFormat.hasAlpha();
+  const auto floatMappingRange = determineFloatMappingRange<bitDepth>(sourceBuffer,
+                                                                      srcPixelFormat,
+                                                                      frameSize,
+                                                                      outputHasAlpha,
+                                                                      autoScaleFloat,
+                                                                      floatMap0,
+                                                                      floatMap255);
 
   const auto rawData = (InValueType)sourceBuffer.data();
 
@@ -168,19 +230,28 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
     srcA = ((InValueType)sourceBuffer.data()) + offsetA;
   }
 
-  const auto isBigEndian = bitDepth > 8 && srcPixelFormat.getEndianness() == Endianness::Big;
   for (unsigned i = 0; i < frameSize.width * frameSize.height; i++)
   {
-    auto       convertValue =
-      [&isBigEndian, &rightShift](const InValueType sourceData,
-                                  const double      scale,
-                                  const bool        invert)
+    auto convertValue =
+      [&srcPixelFormat, &rightShift, &floatMappingRange](const InValueType sourceData,
+                                                         const double      scale,
+                                                         const bool        invert)
     {
-      auto value = static_cast<int64_t>(sourceData[0]);
-      if (isBigEndian)
-        value = swapBytesEndianness<bitDepth>(value);
-      value = static_cast<int64_t>((value * scale) / static_cast<double>(1 << rightShift));
-      value = functions::clip(value, 0, 255);
+      int value = 0;
+      if (srcPixelFormat.getSampleType() == SampleType::Float32)
+      {
+        value = mapFloatTo8Bit(readRawSampleAsDouble<bitDepth>(sourceData, srcPixelFormat),
+                               floatMappingRange);
+        value = functions::clip(static_cast<int>(std::lround(value * scale)), 0, 255);
+      }
+      else
+      {
+        auto rawValue = readRawSampleAsDouble<bitDepth>(sourceData, srcPixelFormat);
+        value = functions::clip(
+            static_cast<int>(std::lround((rawValue * scale) / static_cast<double>(uint64_t(1) << rightShift))),
+            0,
+            255);
+      }
       if (invert)
         value = 255 - value;
       return value;
@@ -229,45 +300,6 @@ void convertRGBToARGB(const QByteArray     &sourceBuffer,
   }
 }
 
-void convertPredefinedPixelFormatRGBPlaneToARGB(const QByteArray     &sourceBuffer,
-                                                const PixelFormatRGB &srcPixelFormat,
-                                                unsigned char        *targetBuffer,
-                                                const Size            frameSize,
-                                                const Channel         displayChannel,
-                                                const int             scale,
-                                                const bool            invert,
-                                                const bool            limitedRange)
-{
-  auto rawData = reinterpret_cast<const unsigned char *>(sourceBuffer.data());
-
-  for (unsigned i = 0; i < frameSize.width * frameSize.height; i++)
-  {
-    const auto value = extractRGB565Value(rawData, srcPixelFormat.getEndianness());
-
-    int greyscaleValue = 0;
-    if (displayChannel == Channel::Red)
-      greyscaleValue = (value.r << 3);
-    else if (displayChannel == Channel::Green)
-      greyscaleValue = (value.g << 2);
-    else if (displayChannel == Channel::Blue)
-      greyscaleValue = (value.b << 3);
-
-    greyscaleValue = functions::clip(greyscaleValue * scale, 0, 255);
-    if (invert)
-      greyscaleValue = (255 - greyscaleValue);
-    if (limitedRange)
-      greyscaleValue = LimitedRangeToFullRange.at(greyscaleValue);
-
-    targetBuffer[0] = greyscaleValue;
-    targetBuffer[1] = greyscaleValue;
-    targetBuffer[2] = greyscaleValue;
-    targetBuffer[3] = 255;
-
-    rawData += 2;
-    targetBuffer += 4;
-  }
-}
-
 // Convert one single plane of the input format to RGBA. This is used to visualize the individual
 // components.
 template <int bitDepth>
@@ -279,11 +311,14 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
                            const double          scale,
                            const double          gamma,
                            const bool            invert,
-                           const bool            limitedRange)
+                           const bool            limitedRange,
+                           const bool            autoScaleFloat,
+                           const double          floatMap0,
+                           const double          floatMap255)
 {
-  const auto shiftTo8Bit = srcPixelFormat.getBitsPerComponent() - 8;
+  const auto shiftTo8Bit = srcPixelFormat.getBitsPerSample() - 8;
   const auto offsetToNextValue =
-    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.getNrChannels();
+    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.nrChannels();
 
   using InValueType = UintValueType<bitDepth>;
 
@@ -294,13 +329,40 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
   else
     src += displayComponentOffset;
 
+  const auto floatMappingRange = [&]() -> FloatMappingRange
+  {
+    if (!autoScaleFloat)
+      return {floatMap0, floatMap255};
+
+    double minValue = std::numeric_limits<double>::max();
+    double maxValue = std::numeric_limits<double>::lowest();
+    auto   srcScan  = src;
+    for (size_t i = 0; i < frameSize.width * frameSize.height; ++i)
+    {
+      const auto value = readRawSampleAsDouble<bitDepth>(srcScan, srcPixelFormat);
+      minValue         = std::min(minValue, value);
+      maxValue         = std::max(maxValue, value);
+      srcScan += offsetToNextValue;
+    }
+    return {minValue, maxValue};
+  }();
+
   for (size_t i = 0; i < frameSize.width * frameSize.height; i++)
   {
-    auto val = static_cast<int64_t>(src[0]);
-    if (bitDepth > 8 && srcPixelFormat.getEndianness() == Endianness::Big)
-      val = swapBytesEndianness<bitDepth>(val);
-    val = static_cast<int64_t>((val * scale) / static_cast<double>(1 << shiftTo8Bit));
-    val = functions::clip(val, 0, 255);
+    int val = 0;
+    if (srcPixelFormat.getSampleType() == SampleType::Float32)
+    {
+      val = mapFloatTo8Bit(readRawSampleAsDouble<bitDepth>(src, srcPixelFormat), floatMappingRange);
+      val = functions::clip(static_cast<int>(std::lround(val * scale)), 0, 255);
+    }
+    else
+    {
+      const auto rawValue = readRawSampleAsDouble<bitDepth>(src, srcPixelFormat);
+      val = functions::clip(
+          static_cast<int>(std::lround((rawValue * scale) / static_cast<double>(uint64_t(1) << shiftTo8Bit))),
+          0,
+          255);
+    }
     if (invert)
       val = 255 - val;
     if (limitedRange)
@@ -317,18 +379,6 @@ void convertRGBPlaneToARGB(const QByteArray     &sourceBuffer,
   }
 }
 
-rgba_t getPixelValueForPredefiendFormat(const QByteArray     &sourceBuffer,
-                                        const PixelFormatRGB &srcPixelFormat,
-                                        const Size            frameSize,
-                                        const QPoint         &pixelPos)
-{
-  const auto offsetPixelPos = frameSize.width * pixelPos.y() + pixelPos.x();
-  const auto rawData =
-    reinterpret_cast<const unsigned char *>(sourceBuffer.data() + offsetPixelPos * 2);
-
-  return extractRGB565Value(rawData, srcPixelFormat.getEndianness());
-}
-
 template <int bitDepth>
 rgba_t getPixelValue(const QByteArray     &sourceBuffer,
                      const PixelFormatRGB &srcPixelFormat,
@@ -336,7 +386,7 @@ rgba_t getPixelValue(const QByteArray     &sourceBuffer,
                      const QPoint         &pixelPos)
 {
   const auto offsetToNextValue =
-    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.getNrChannels();
+    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.nrChannels();
   const auto offsetPixelPos = frameSize.width * pixelPos.y() + pixelPos.x();
 
   using InValueType = UintValueType<bitDepth>;
@@ -354,8 +404,8 @@ rgba_t getPixelValue(const QByteArray     &sourceBuffer,
 
     auto src = srcPixel + offset;
     auto val = (unsigned)src[0];
-    if (bitDepth > 8 && srcPixelFormat.getEndianness() == Endianness::Big)
-      val = swapBytesEndianness<bitDepth>(val);
+    if (bitDepth > 8 && srcPixelFormat.getEndianess() == Endianness::Big)
+      val = swapBytesEndianess<bitDepth>(val);
     value[channel] = val;
   }
 
@@ -373,19 +423,19 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                            const double          gamma,
                            const bool            limitedRange,
                            const bool            outputHasAlpha,
-                           const bool            premultiplyAlpha)
+                           const bool            premultiplyAlpha,
+                           const bool            autoScaleFloat,
+                           const double          floatMap0,
+                           const double          floatMap255)
 {
-  const auto bitsPerComponent = srcPixelFormat.getBitsPerComponent();
+  const auto bitsPerSample = srcPixelFormat.getBitsPerSample();
+  if ((srcPixelFormat.getSampleType() != SampleType::UInt32 && (bitsPerSample < 8 || bitsPerSample > 32)) ||
+      (srcPixelFormat.getSampleType() == SampleType::UInt32 && (bitsPerSample < 1 || bitsPerSample > 32)))
+    throw std::invalid_argument("Invalid bit depth in pixel format for conversion");
+  if (srcPixelFormat.getSampleType() == SampleType::Float32 && bitsPerSample != 32)
+    throw std::invalid_argument("Float RGB input is only supported for 32-bit storage");
 
-  if (srcPixelFormat.getPredefinedPixelFormat())
-    convertRGB565ToARGB(sourceBuffer,
-                        srcPixelFormat,
-                        targetBuffer,
-                        frameSize,
-                        componentInvert,
-                        componentScale,
-                        limitedRange);
-  else if (bitsPerComponent == 8)
+  if (bitsPerSample == 8)
     convertRGBToARGB<8>(sourceBuffer,
                         srcPixelFormat,
                         targetBuffer,
@@ -395,8 +445,11 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                         gamma,
                         limitedRange,
                         outputHasAlpha,
-                        premultiplyAlpha);
-  else if (bitsPerComponent <= 16)
+                        premultiplyAlpha,
+                        autoScaleFloat,
+                        floatMap0,
+                        floatMap255);
+  else if (bitsPerSample <= 16)
     convertRGBToARGB<16>(sourceBuffer,
                          srcPixelFormat,
                          targetBuffer,
@@ -406,8 +459,11 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                          gamma,
                          limitedRange,
                          outputHasAlpha,
-                         premultiplyAlpha);
-  else if (bitsPerComponent <= 32)
+                         premultiplyAlpha,
+                         autoScaleFloat,
+                         floatMap0,
+                         floatMap255);
+  else
     convertRGBToARGB<32>(sourceBuffer,
                          srcPixelFormat,
                          targetBuffer,
@@ -417,9 +473,10 @@ void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
                          gamma,
                          limitedRange,
                          outputHasAlpha,
-                         premultiplyAlpha);
-  else
-    throw std::invalid_argument("Unable to perform conversion");
+                         premultiplyAlpha,
+                         autoScaleFloat,
+                         floatMap0,
+                         floatMap255);
 }
 
 void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
@@ -430,22 +487,19 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                                             const double          scale,
                                             const double          gamma,
                                             const bool            invert,
-                                            const bool            limitedRange)
+                                            const bool            limitedRange,
+                                            const bool            autoScaleFloat,
+                                            const double          floatMap0,
+                                            const double          floatMap255)
 {
-  const auto bitsPerComponent = srcPixelFormat.getBitsPerComponent();
+  const auto bitsPerSample = srcPixelFormat.getBitsPerSample();
+  if ((srcPixelFormat.getSampleType() != SampleType::UInt32 && (bitsPerSample < 8 || bitsPerSample > 32)) ||
+      (srcPixelFormat.getSampleType() == SampleType::UInt32 && (bitsPerSample < 1 || bitsPerSample > 32)))
+    throw std::invalid_argument("Invalid bit depth in pixel format for conversion");
+  if (srcPixelFormat.getSampleType() == SampleType::Float32 && bitsPerSample != 32)
+    throw std::invalid_argument("Float RGB input is only supported for 32-bit storage");
 
-  if (srcPixelFormat.getPredefinedPixelFormat())
-  {
-    convertPredefinedPixelFormatRGBPlaneToARGB(sourceBuffer,
-                                               srcPixelFormat,
-                                               targetBuffer,
-                                               frameSize,
-                                               displayChannel,
-                                               scale,
-                                               invert,
-                                               limitedRange);
-  }
-  else if (bitsPerComponent == 8)
+  if (bitsPerSample == 8)
     convertRGBPlaneToARGB<8>(sourceBuffer,
                              srcPixelFormat,
                              targetBuffer,
@@ -454,8 +508,11 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                              scale,
                              gamma,
                              invert,
-                             limitedRange);
-  else if (bitsPerComponent <= 16)
+                             limitedRange,
+                             autoScaleFloat,
+                             floatMap0,
+                             floatMap255);
+  else if (bitsPerSample <= 16)
     convertRGBPlaneToARGB<16>(sourceBuffer,
                               srcPixelFormat,
                               targetBuffer,
@@ -464,8 +521,11 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                               scale,
                               gamma,
                               invert,
-                              limitedRange);
-  else if (bitsPerComponent <= 32)
+                              limitedRange,
+                              autoScaleFloat,
+                              floatMap0,
+                              floatMap255);
+  else
     convertRGBPlaneToARGB<32>(sourceBuffer,
                               srcPixelFormat,
                               targetBuffer,
@@ -474,9 +534,10 @@ void convertSinglePlaneOfRGBToGreyscaleARGB(const QByteArray     &sourceBuffer,
                               scale,
                               gamma,
                               invert,
-                              limitedRange);
-  else
-    throw std::invalid_argument("Invalid bit depth in pixel format for conversion");
+                              limitedRange,
+                              autoScaleFloat,
+                              floatMap0,
+                              floatMap255);
 }
 
 rgba_t getPixelValueFromBuffer(const QByteArray     &sourceBuffer,
@@ -484,18 +545,16 @@ rgba_t getPixelValueFromBuffer(const QByteArray     &sourceBuffer,
                                const Size            frameSize,
                                const QPoint         &pixelPos)
 {
-  const auto bitsPerComponent = srcPixelFormat.getBitsPerComponent();
+  const auto bitsPerSample = srcPixelFormat.getBitsPerSample();
+  if (bitsPerSample < 8 || bitsPerSample > 32)
+    throw std::invalid_argument("Invalid bit depth in pixel format for conversion");
 
-  if (srcPixelFormat.getPredefinedPixelFormat())
-    return getPixelValueForPredefiendFormat(sourceBuffer, srcPixelFormat, frameSize, pixelPos);
-  else if (bitsPerComponent == 8)
+  if (bitsPerSample == 8)
     return getPixelValue<8>(sourceBuffer, srcPixelFormat, frameSize, pixelPos);
-  else if (bitsPerComponent <= 16)
+  else if (bitsPerSample <= 16)
     return getPixelValue<16>(sourceBuffer, srcPixelFormat, frameSize, pixelPos);
-  else if (bitsPerComponent <= 32)
+  else
     return getPixelValue<32>(sourceBuffer, srcPixelFormat, frameSize, pixelPos);
-
-  throw std::invalid_argument("Unable to perform conversion");
 }
 
 } // namespace video::rgb

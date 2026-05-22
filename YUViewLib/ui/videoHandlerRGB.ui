@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>259</width>
-    <height>266</height>
+    <height>390</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -292,6 +292,96 @@
        </layout>
       </widget>
      </item>
+     <item>
+      <widget class="QGroupBox" name="floatMappingGroupBox">
+       <property name="title">
+        <string>Float Mapping</string>
+       </property>
+       <layout class="QGridLayout" name="gridLayout_2" columnstretch="0,1">
+        <item row="0" column="0">
+         <widget class="QLabel" name="labelFloatRangeAuto">
+          <property name="toolTip">
+           <string>Automatically map the minimum float sample value to 0 and the maximum to 255.</string>
+          </property>
+          <property name="text">
+           <string>Auto Range</string>
+          </property>
+         </widget>
+        </item>
+        <item row="0" column="1">
+         <widget class="QCheckBox" name="floatRangeAutoCheckBox">
+          <property name="toolTip">
+           <string>Automatically map the minimum float sample value to 0 and the maximum to 255.</string>
+          </property>
+          <property name="text">
+           <string/>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="0">
+         <widget class="QLabel" name="labelFloatMap0">
+          <property name="toolTip">
+           <string>Float sample value that should map to 0 in the displayed image.</string>
+          </property>
+          <property name="text">
+           <string>Map To 0</string>
+          </property>
+         </widget>
+        </item>
+        <item row="1" column="1">
+         <widget class="QDoubleSpinBox" name="floatMap0SpinBox">
+          <property name="toolTip">
+           <string>Float sample value that should map to 0 in the displayed image.</string>
+          </property>
+          <property name="decimals">
+           <number>6</number>
+          </property>
+          <property name="minimum">
+           <double>-1.7976931348623157e+308</double>
+          </property>
+          <property name="maximum">
+           <double>1.7976931348623157e+308</double>
+          </property>
+          <property name="singleStep">
+           <double>0.100000000000000</double>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="0">
+         <widget class="QLabel" name="labelFloatMap255">
+          <property name="toolTip">
+           <string>Float sample value that should map to 255 in the displayed image.</string>
+          </property>
+          <property name="text">
+           <string>Map To 255</string>
+          </property>
+         </widget>
+        </item>
+        <item row="2" column="1">
+         <widget class="QDoubleSpinBox" name="floatMap255SpinBox">
+          <property name="toolTip">
+           <string>Float sample value that should map to 255 in the displayed image.</string>
+          </property>
+          <property name="decimals">
+           <number>6</number>
+          </property>
+          <property name="minimum">
+           <double>-1.7976931348623157e+308</double>
+          </property>
+          <property name="maximum">
+           <double>1.7976931348623157e+308</double>
+          </property>
+          <property name="singleStep">
+           <double>0.100000000000000</double>
+          </property>
+          <property name="value">
+           <double>1.000000000000000</double>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+     </item>
     </layout>
    </item>
   </layout>
@@ -305,7 +395,10 @@
   <tabstop>GInvertCheckBox</tabstop>
   <tabstop>BScaleSpinBox</tabstop>
   <tabstop>BInvertCheckBox</tabstop>
-    <tabstop>gammaSpinBox</tabstop>
+  <tabstop>gammaSpinBox</tabstop>
+  <tabstop>floatRangeAutoCheckBox</tabstop>
+  <tabstop>floatMap0SpinBox</tabstop>
+  <tabstop>floatMap255SpinBox</tabstop>
  </tabstops>
  <resources/>
  <connections/>

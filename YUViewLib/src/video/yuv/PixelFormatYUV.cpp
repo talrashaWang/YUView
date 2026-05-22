@@ -43,12 +43,12 @@ void getColorConversionCoefficients(ColorConversion colorConversion, int RGBConv
   // The first index is the index of the ColorConversion enum. The second index is [Y, cRV, cGU,
   // cGV, cBU].
   const int yuvRgbConvCoeffs[6][5] = {
-    {76309, 117489, -13975, -34925, 138438}, // BT709_LimitedRange
-    {65536, 103206, -12276, -30679, 121608}, // BT709_FullRange
-    {76309, 104597, -25675, -53279, 132201}, // BT601_LimitedRange
-    {65536, 91881, -22553, -46802, 116129},  // BT601_FullRange
-    {76309, 110013, -12276, -42626, 140363}, // BT2020_LimitedRange
-    {65536, 96638, -10783, -37444, 123299}   // BT2020_FullRange
+      {76309, 117489, -13975, -34925, 138438}, // BT709_LimitedRange
+      {65536, 103206, -12276, -30679, 121608}, // BT709_FullRange
+      {76309, 104597, -25675, -53279, 132201}, // BT601_LimitedRange
+      {65536, 91881, -22553, -46802, 116129},  // BT601_FullRange
+      {76309, 110013, -12276, -42626, 140363}, // BT2020_LimitedRange
+      {65536, 96638, -10783, -37444, 123299}   // BT2020_FullRange
   };
   const auto index = ColorConversionMapper.indexOf(colorConversion);
   for (unsigned i = 0; i < 5; i++)
@@ -78,7 +78,7 @@ std::vector<PackingOrder> getSupportedPackingFormats(Subsampling subsampling)
 {
   if (subsampling == Subsampling::YUV_422)
     return std::vector<PackingOrder>(
-      {PackingOrder::UYVY, PackingOrder::VYUY, PackingOrder::YUYV, PackingOrder::YVYU});
+        {PackingOrder::UYVY, PackingOrder::VYUY, PackingOrder::YUYV, PackingOrder::YVYU});
   if (subsampling == Subsampling::YUV_444)
     return std::vector<PackingOrder>({PackingOrder::YUV,
                                       PackingOrder::YVU,
@@ -120,7 +120,7 @@ std::string formatSubsamplingWithColons(const Subsampling &subsampling)
   return s.str();
 }
 
-PixelFormatYUV::PixelFormatYUV(const std::string_view name)
+PixelFormatYUV::PixelFormatYUV(const std::string &name)
 {
   if (auto predefinedFormat = PredefinedPixelFormatMapper.getValue(name))
   {
@@ -128,13 +128,12 @@ PixelFormatYUV::PixelFormatYUV(const std::string_view name)
       this->predefinedPixelFormat = predefinedFormat;
   }
 
-  std::regex strExpr(
-    "([YUVA]{3,6}(?:\\(IL\\))?) (4:[4210]{1}:[4210]{1}) ([0-9]{1,2})-bit[ ]?([BL]{1}E)?[ "
-    "]?(packed-B|packed)?[ ]?(Cx[0-9]+)?[ ]?(Cy[0-9]+)?");
+    std::regex strExpr(
+      "([YUVA]{3,6}(?:\\(IL\\))?) (4:[4210]{1}:[4210]{1}) ([0-9]{1,2})-bit(?: (u32|float))?"
+      "[ ]?([BL]{1}E)?[ ]?(packed-B|packed)?[ ]?(Cx[0-9]+)?[ ]?(Cy[0-9]+)?");
 
   std::smatch sm;
-  const auto  nameAsString = std::string(name);
-  if (!std::regex_match(nameAsString, sm, strExpr))
+  if (!std::regex_match(name, sm, strExpr))
     return;
 
   try
@@ -142,7 +141,7 @@ PixelFormatYUV::PixelFormatYUV(const std::string_view name)
     PixelFormatYUV newFormat;
 
     // Is this a packed format or not?
-    auto packed      = sm.str(5);
+    auto packed      = sm.str(6);
     newFormat.planar = packed.empty();
     if (!newFormat.planar)
       newFormat.bytePacking = (packed == "packed-B");
@@ -180,11 +179,14 @@ PixelFormatYUV::PixelFormatYUV(const std::string_view name)
     }
 
     // Get the endianness. If not in the name, assume LE
-    newFormat.bigEndian = (sm.str(4) == "BE");
+    if (auto sampleType = SampleTypeMapper.getValue(sm.str(4)))
+      newFormat.sampleType = *sampleType;
+
+    newFormat.bigEndian = (sm.str(5) == "BE");
 
     // Get the chroma offsets
     newFormat.setDefaultChromaOffset();
-    auto chromaOffsetXStr = sm.str(6);
+    auto chromaOffsetXStr = sm.str(7);
     if (chromaOffsetXStr.substr(0, 2) == "Cx")
     {
       size_t sz;
@@ -193,7 +195,7 @@ PixelFormatYUV::PixelFormatYUV(const std::string_view name)
         newFormat.chromaOffset.x = offsetX;
     }
 
-    auto chromaOffsetYStr = sm.str(7);
+    auto chromaOffsetYStr = sm.str(8);
     if (chromaOffsetYStr.substr(0, 2) == "Cy")
     {
       size_t sz;
@@ -210,6 +212,7 @@ PixelFormatYUV::PixelFormatYUV(const std::string_view name)
       this->bitsPerSample = newFormat.bitsPerSample;
       this->bigEndian     = newFormat.bigEndian;
       this->planar        = newFormat.planar;
+      this->sampleType    = newFormat.sampleType;
       this->planeOrder    = newFormat.planeOrder;
       this->uvInterleaved = newFormat.uvInterleaved;
       this->packingOrder  = newFormat.packingOrder;
@@ -227,9 +230,11 @@ PixelFormatYUV::PixelFormatYUV(Subsampling subsampling,
                                PlaneOrder  planeOrder,
                                bool        bigEndian,
                                Offset      chromaOffset,
-                               bool        uvInterleaved)
+                               bool        uvInterleaved,
+                               SampleType  sampleType)
     : subsampling(subsampling), bitsPerSample(bitsPerSample), bigEndian(bigEndian), planar(true),
-      chromaOffset(chromaOffset), planeOrder(planeOrder), uvInterleaved(uvInterleaved)
+      sampleType(sampleType), chromaOffset(chromaOffset), planeOrder(planeOrder),
+      uvInterleaved(uvInterleaved)
 {
   this->setDefaultChromaOffset();
 }
@@ -239,9 +244,11 @@ PixelFormatYUV::PixelFormatYUV(Subsampling  subsampling,
                                PackingOrder packingOrder,
                                bool         bytePacking,
                                bool         bigEndian,
-                               Offset       chromaOffset)
+                               Offset       chromaOffset,
+                               SampleType   sampleType)
     : subsampling(subsampling), bitsPerSample(bitsPerSample), bigEndian(bigEndian), planar(false),
-      chromaOffset(chromaOffset), uvInterleaved(false), packingOrder(packingOrder),
+      sampleType(sampleType), chromaOffset(chromaOffset), uvInterleaved(false),
+      packingOrder(packingOrder),
       bytePacking(bytePacking)
 {
   this->setDefaultChromaOffset();
@@ -298,8 +305,11 @@ bool PixelFormatYUV::isValid() const
         this->chromaOffset.y > getMaxPossibleChromaOffsetValues(false, this->subsampling))
       return false;
   }
-  // Check the bit depth
-  if (this->bitsPerSample < 7)
+  if (this->sampleType == SampleType::Float32)
+    return this->bitsPerSample == 32;
+  if (this->sampleType == SampleType::UInt32)
+    return this->bitsPerSample >= 1 && this->bitsPerSample <= 32;
+  if (this->bitsPerSample < 7 || this->bitsPerSample > 32)
     return false;
   return true;
 }
@@ -315,10 +325,19 @@ bool PixelFormatYUV::canConvertToRGB(Size imageSize, std::string *whyNot) const
     return false;
   }
 
+  if (this->sampleType != SampleType::Integer && !this->planar)
+  {
+    if (whyNot)
+      whyNot->append("u32/float YUV samples are currently only supported for planar formats.\n");
+    return false;
+  }
+
   // Check the bit depth
   const int bps        = this->bitsPerSample;
   bool      canConvert = true;
-  if (bps < 8 || bps > 16)
+  if (this->sampleType == SampleType::Float32)
+    return true;
+  if (bps < 8 || bps > 32)
   {
     if (whyNot)
     {
@@ -390,13 +409,13 @@ int64_t PixelFormatYUV::bytesPerFrame(const Size &frameSize) const
     // This also works for packed formats without byte packing. For these formats the number of
     // bytes are identical to the not packed formats, the bytes are just sorted in another way.
 
-    const auto bytesPerSample = (this->bitsPerSample + 7) / 8;    // Round to bytes
+    const auto bytesPerSample = this->getBytesPerSample();         // Round to bytes / storage size
     bytes += frameSize.width * frameSize.height * bytesPerSample; // Luma plane
     if (this->subsampling == Subsampling::YUV_444)
       bytes += frameSize.width * frameSize.height * bytesPerSample * 2; // U/V planes
     else if (this->subsampling == Subsampling::YUV_422 || this->subsampling == Subsampling::YUV_440)
-      bytes +=
-        (frameSize.width / 2) * frameSize.height * bytesPerSample * 2; // U/V planes, half the width
+      bytes += (frameSize.width / 2) * frameSize.height * bytesPerSample *
+               2; // U/V planes, half the width
     else if (this->subsampling == Subsampling::YUV_420)
       bytes += (frameSize.width / 2) * (frameSize.height / 2) * bytesPerSample *
                2; // U/V planes, half the width and height
@@ -463,7 +482,11 @@ std::string PixelFormatYUV::getName() const
   if (!this->isValid())
     return "Invalid";
   if (this->predefinedPixelFormat)
-    return std::string(PredefinedPixelFormatMapper.getName(*this->predefinedPixelFormat));
+  {
+    if (*this->predefinedPixelFormat == PredefinedPixelFormat::V210)
+      return "V210";
+    return "Invalid";
+  }
 
   std::stringstream ss;
 
@@ -480,8 +503,11 @@ std::string PixelFormatYUV::getName() const
   ss << " " << formatSubsamplingWithColons(this->subsampling) << " " << this->bitsPerSample
      << "-bit";
 
+  if (this->sampleType != SampleType::Integer)
+    ss << " " << SampleTypeMapper.getName(this->sampleType);
+
   // Add the endianness (if the bit depth is greater 8)
-  if (this->bitsPerSample > 8)
+  if (this->getBytesPerSample() > 1)
     ss << ((this->bigEndian) ? " BE" : " LE");
 
   if (!this->planar && this->subsampling != Subsampling::YUV_400)
@@ -574,6 +600,13 @@ unsigned PixelFormatYUV::getBitsPerSample() const
   }
 
   return this->bitsPerSample;
+}
+
+unsigned PixelFormatYUV::getBytesPerSample() const
+{
+  if (this->sampleType == SampleType::UInt32 || this->sampleType == SampleType::Float32)
+    return 4;
+  return (this->bitsPerSample + 7) / 8;
 }
 
 bool PixelFormatYUV::isBigEndian() const

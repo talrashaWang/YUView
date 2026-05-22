@@ -71,6 +71,7 @@ struct ConversionSettings
   // Parameters for the YUV transformation (like scaling, invert, offset). For Luma ([0]) and
   // chroma([1]).
   std::map<Component, MathParameters> mathParameters;
+  std::map<Component, SampleRangeMapping> mappingParameters;
 };
 
 /** The videoHandlerYUV can be used in any playlistItem to read/display YUV data. A playlistItem
@@ -145,6 +146,7 @@ public:
   // yuvFormatFixed: For example a YUV file does not have a fixed format (the user can change this),
   // other sources might provide a fixed format which the user cannot change (HEVC file, ...)
   virtual QLayout *createVideoHandlerControls(bool isSizeAndFormatFixed = false) override;
+  void updateFloatRangeControls();
 
   // Get the name of the currently selected YUV pixel format
   virtual QString getRawPixelFormatYUVName() const

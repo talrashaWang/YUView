@@ -99,6 +99,7 @@ public:
   virtual QLayout *createVideoHandlerControls(bool isSizeFixed = false) override;
   // Enable / disable controls if pixel format has alpha component
   void updateControlsForNewPixelFormat();
+  void updateFloatRangeControls();
 
   // Get the name of the currently selected RGB pixel format
   virtual std::optional<std::string> getRawRGBPixelFormatName() const
@@ -165,6 +166,7 @@ protected:
   bool componentInvert[4]{};
   double gamma{1.0};
   bool limitedRange{};
+  SampleRangeMapping floatRangeMapping{true, 0.0, 1.0};
 
   // Get the RGB values for the given pixel.
   virtual rgba_t getPixelValue(const QPoint &pixelPos) const;

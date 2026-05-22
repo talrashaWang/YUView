@@ -55,6 +55,7 @@ private slots:
   void on_groupBoxPacked_toggled(bool checked) { this->ui.groupBoxPlanar->setChecked(!checked); }
   void on_comboBoxChromaSubsampling_currentIndexChanged(int idx);
   void on_comboBoxBitDepth_currentIndexChanged(int idx);
+  void on_comboBoxSampleType_currentIndexChanged(int idx);
 
 private:
   Ui::CustomYUVFormatDialog ui;

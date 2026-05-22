@@ -56,14 +56,24 @@
        </property>
       </widget>
      </item>
-     <item row="2" column="0">
-      <widget class="QLabel" name="labelEndianness">
+    <item row="2" column="0">
+     <widget class="QLabel" name="labelSampleType">
+      <property name="text">
+       <string>Sample Type</string>
+      </property>
+     </widget>
+    </item>
+    <item row="2" column="1">
+     <widget class="QComboBox" name="comboBoxSampleType"/>
+    </item>
+    <item row="3" column="0">
+      <widget class="QLabel" name="labelEndianess">
        <property name="text">
         <string>Endianness</string>
        </property>
       </widget>
      </item>
-     <item row="2" column="1">
+    <item row="3" column="1">
       <widget class="QComboBox" name="comboBoxEndianness">
        <item>
         <property name="text">
@@ -152,6 +162,7 @@
  <tabstops>
   <tabstop>rgbOrderComboBox</tabstop>
   <tabstop>bitDepthSpinBox</tabstop>
+    <tabstop>comboBoxSampleType</tabstop>
   <tabstop>planarCheckBox</tabstop>
   <tabstop>alphaChannelGroupBox</tabstop>
   <tabstop>afterRGBRadioButton</tabstop>

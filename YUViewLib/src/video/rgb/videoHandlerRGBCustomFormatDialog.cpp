@@ -38,11 +38,12 @@ namespace video::rgb
 {
 
 videoHandlerRGBCustomFormatDialog::videoHandlerRGBCustomFormatDialog(
-  const PixelFormatRGB &rgbFormat)
+    const PixelFormatRGB &rgbFormat)
 {
   this->ui.setupUi(this);
 
   this->ui.rgbOrderComboBox->addItems(functions::toQStringList(ChannelOrderMapper.getNames()));
+  this->ui.comboBoxSampleType->addItems(functions::toQStringList(SampleTypeMapper.getNames()));
 
   // Set the default (RGB no alpha)
   this->ui.rgbOrderComboBox->setCurrentIndex(0);
@@ -62,11 +63,13 @@ videoHandlerRGBCustomFormatDialog::videoHandlerRGBCustomFormatDialog(
     this->ui.rgbOrderComboBox->setCurrentIndex(int(index));
   }
 
-  const auto bitDepth = rgbFormat.getBitsPerComponent();
+  auto bitDepth = rgbFormat.getBitsPerSample();
   this->ui.bitDepthSpinBox->setValue(bitDepth);
-  this->ui.comboBoxEndianness->setEnabled(bitDepth > 8);
-  this->ui.comboBoxEndianness->setCurrentIndex(rgbFormat.getEndianness() == Endianness::Big ? 0
-                                                                                            : 1);
+  this->ui.comboBoxSampleType->setCurrentIndex(
+      int(SampleTypeMapper.indexOf(rgbFormat.getSampleType())));
+  this->on_comboBoxSampleType_currentIndexChanged(this->ui.comboBoxSampleType->currentIndex());
+  this->ui.comboBoxEndianness->setEnabled(rgbFormat.bytesPerSample() > 1);
+  this->ui.comboBoxEndianness->setCurrentIndex(rgbFormat.getEndianess() == Endianness::Big ? 0 : 1);
 
   this->ui.planarCheckBox->setChecked(rgbFormat.getDataLayout() == DataLayout::Planar);
 }
@@ -81,6 +84,10 @@ PixelFormatRGB videoHandlerRGBCustomFormatDialog::getSelectedRGBFormat() const
     return {};
 
   auto bitDepth = this->ui.bitDepthSpinBox->value();
+  auto sampleType = SampleType::Integer;
+  if (const auto sampleTypeValue = SampleTypeMapper.getValueAt(
+          static_cast<std::size_t>(this->ui.comboBoxSampleType->currentIndex())))
+    sampleType = *sampleTypeValue;
 
   auto dataLayout = DataLayout::Packed;
   if (this->ui.planarCheckBox->checkState() == Qt::Checked)
@@ -99,12 +106,36 @@ PixelFormatRGB videoHandlerRGBCustomFormatDialog::getSelectedRGBFormat() const
   if (this->ui.comboBoxEndianness->currentIndex() == 0)
     endianness = Endianness::Big;
 
-  return PixelFormatRGB(bitDepth, dataLayout, *channelOrder, alphaMode, endianness);
+  return PixelFormatRGB(bitDepth, dataLayout, *channelOrder, alphaMode, endianness, sampleType);
 }
 
 void videoHandlerRGBCustomFormatDialog::on_bitDepthSpinBox_valueChanged(int value)
 {
   this->ui.comboBoxEndianness->setEnabled(value > 8);
+}
+
+void videoHandlerRGBCustomFormatDialog::on_comboBoxSampleType_currentIndexChanged(int index)
+{
+  const auto sampleType = SampleTypeMapper.getValueAt(static_cast<std::size_t>(index));
+  if (!sampleType)
+    return;
+
+  if (*sampleType == SampleType::Integer)
+  {
+    this->ui.bitDepthSpinBox->setRange(8, 32);
+    if (this->ui.bitDepthSpinBox->value() < 8)
+      this->ui.bitDepthSpinBox->setValue(8);
+  }
+  else if (*sampleType == SampleType::UInt32)
+    this->ui.bitDepthSpinBox->setRange(1, 32);
+  else
+  {
+    this->ui.bitDepthSpinBox->setRange(32, 32);
+    this->ui.bitDepthSpinBox->setValue(32);
+  }
+
+  this->ui.comboBoxEndianness->setEnabled(*sampleType != SampleType::Integer ||
+                                          this->ui.bitDepthSpinBox->value() > 8);
 }
 
 } // namespace video::rgb

@@ -32,6 +32,8 @@
 
 #include "videoHandlerRGB.h"
 
+#include <cmath>
+
 #include <QFile>
 
 #include <common/EnumMapper.h>
@@ -87,6 +89,109 @@ void addConversionInformationToInfoList(QList<InfoItem> &differenceInfoList,
   differenceInfoList.append(
       InfoItem("MSE All",
                std::to_string(static_cast<double>(mseAdd[0] + mseAdd[1] + mseAdd[2]) / nrPixels)));
+}
+
+QString channelLabel(const Channel channel)
+{
+  switch (channel)
+  {
+  case Channel::Red:
+    return "R";
+  case Channel::Green:
+    return "G";
+  case Channel::Blue:
+    return "B";
+  case Channel::Alpha:
+    return "A";
+  }
+
+  throw std::out_of_range("Unsupported channel for label conversion");
+}
+
+QString formatRawSampleValue(const double value, const bool useFloatFormatting, const int formatBase)
+{
+  if (useFloatFormatting)
+  {
+    auto text = QString::number(value, 'g', 9);
+    if (!text.contains('.') && !text.contains('e') && !text.contains('E'))
+      text += ".0";
+    return text;
+  }
+
+  return QString::number(static_cast<qulonglong>(std::llround(value)), formatBase);
+}
+
+QString formatRawSampleDifference(const double value,
+                                  const bool   useFloatFormatting,
+                                  const int    formatBase)
+{
+  if (useFloatFormatting)
+    return formatRawSampleValue(value, true, formatBase);
+
+  const auto roundedValue = static_cast<qlonglong>(std::llround(value));
+  return ((roundedValue < 0) ? "-" : "") +
+         QString::number(static_cast<qulonglong>(std::llabs(roundedValue)), formatBase);
+}
+
+QStringPairList formatPixelValues(const QByteArray &    sourceBuffer,
+                                  const PixelFormatRGB &srcPixelFormat,
+                                  const Size            frameSize,
+                                  const QPoint &        pixelPos,
+                                  const int             formatBase)
+{
+  QStringPairList values;
+  const auto      useFloatFormatting = srcPixelFormat.getSampleType() == SampleType::Float32;
+
+  for (const auto channel : {Channel::Red, Channel::Green, Channel::Blue, Channel::Alpha})
+  {
+    if (channel == Channel::Alpha && !srcPixelFormat.hasAlpha())
+      continue;
+
+    const auto value = getPixelComponentValueFromBuffer(
+        sourceBuffer, srcPixelFormat, frameSize, pixelPos, channel);
+    values.append(QStringPair(
+        channelLabel(channel), formatRawSampleValue(value, useFloatFormatting, formatBase)));
+  }
+
+  return values;
+}
+
+QStringPairList formatPixelValueDifference(const QByteArray &    sourceBufferA,
+                                           const PixelFormatRGB &srcPixelFormatA,
+                                           const Size            frameSizeA,
+                                           const QByteArray &    sourceBufferB,
+                                           const PixelFormatRGB &srcPixelFormatB,
+                                           const Size            frameSizeB,
+                                           const QPoint &        pixelPos,
+                                           const int             formatBase)
+{
+  QStringPairList values;
+  const auto      useFloatFormatting = srcPixelFormatA.getSampleType() == SampleType::Float32 ||
+                                  srcPixelFormatB.getSampleType() == SampleType::Float32;
+
+  for (const auto channel : {Channel::Red, Channel::Green, Channel::Blue, Channel::Alpha})
+  {
+    if (channel == Channel::Alpha && (!srcPixelFormatA.hasAlpha() || !srcPixelFormatB.hasAlpha()))
+      continue;
+
+    const auto valueA = getPixelComponentValueFromBuffer(
+        sourceBufferA, srcPixelFormatA, frameSizeA, pixelPos, channel);
+    const auto valueB = getPixelComponentValueFromBuffer(
+        sourceBufferB, srcPixelFormatB, frameSizeB, pixelPos, channel);
+    values.append(QStringPair(channelLabel(channel),
+                              formatRawSampleDifference(
+                                  valueA - valueB, useFloatFormatting, formatBase)));
+  }
+
+  return values;
+}
+
+QString buildPixelText(const QStringPairList &values)
+{
+  QStringList lines;
+  for (const auto &value : values)
+    lines.append(value.first + value.second);
+  return lines.join('\n');
 }
 
 } // namespace
@@ -170,25 +275,14 @@ QStringPairList videoHandlerRGB::getPixelValues(const QPoint &pixelPos,
         pixelPos.y() >= int(height))
       return {};
 
-    rgba_t valueThis  = getPixelValue(pixelPos);
-    rgba_t valueOther = rgbItem2->getPixelValue(pixelPos);
-
-    const int     R       = int(valueThis.R) - int(valueOther.R);
-    const int     G       = int(valueThis.G) - int(valueOther.G);
-    const int     B       = int(valueThis.B) - int(valueOther.B);
-    const QString RString = ((R < 0) ? "-" : "") + QString::number(std::abs(R), formatBase);
-    const QString GString = ((G < 0) ? "-" : "") + QString::number(std::abs(G), formatBase);
-    const QString BString = ((B < 0) ? "-" : "") + QString::number(std::abs(B), formatBase);
-
-    values.append(QStringPair("R", RString));
-    values.append(QStringPair("G", GString));
-    values.append(QStringPair("B", BString));
-    if (srcPixelFormat.hasAlpha())
-    {
-      const int     A       = int(valueThis.A) - int(valueOther.A);
-      const QString AString = ((A < 0) ? "-" : "") + QString::number(std::abs(A), formatBase);
-      values.append(QStringPair("A", AString));
-    }
+    values = formatPixelValueDifference(this->currentFrameRawData,
+                                        this->srcPixelFormat,
+                                        this->frameSize,
+                                        rgbItem2->currentFrameRawData,
+                                        rgbItem2->srcPixelFormat,
+                                        rgbItem2->frameSize,
+                                        pixelPos,
+                                        formatBase);
   }
   else
   {
@@ -201,13 +295,8 @@ QStringPairList videoHandlerRGB::getPixelValues(const QPoint &pixelPos,
     if (pixelPos.x() < 0 || pixelPos.x() >= width || pixelPos.y() < 0 || pixelPos.y() >= height)
       return QStringPairList();
 
-    rgba_t value = getPixelValue(pixelPos);
-
-    values.append(QStringPair("R", QString::number(value.R, formatBase)));
-    values.append(QStringPair("G", QString::number(value.G, formatBase)));
-    values.append(QStringPair("B", QString::number(value.B, formatBase)));
-    if (srcPixelFormat.hasAlpha())
-      values.append(QStringPair("A", QString::number(value.A, formatBase)));
+    values = formatPixelValues(
+        this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pixelPos, formatBase);
   }
 
   return values;
@@ -894,6 +983,7 @@ void videoHandlerRGB::drawPixelValues(QPainter     *painter,
   QRect pixelRect;
   pixelRect.setSize(QSize(zoomFactor, zoomFactor));
   const unsigned drawWhitLevel = 1 << (srcPixelFormat.getBitsPerSample() - 1);
+  const bool     floatSampleType = this->srcPixelFormat.getSampleType() == SampleType::Float32;
   for (int x = xMin; x <= xMax; x++)
   {
     for (int y = yMin; y <= yMax; y++)
@@ -908,50 +998,85 @@ void videoHandlerRGB::drawPixelValues(QPainter     *painter,
       const int formatBase = settings.value("ShowPixelValuesHex").toBool() ? 16 : 10;
       if (rgbItem2 != nullptr)
       {
-        rgba_t valueThis  = getPixelValue(QPoint(x, y));
-        rgba_t valueOther = rgbItem2->getPixelValue(QPoint(x, y));
-
-        const int     R       = int(valueThis.R) - int(valueOther.R);
-        const int     G       = int(valueThis.G) - int(valueOther.G);
-        const int     B       = int(valueThis.B) - int(valueOther.B);
-        const int     A       = int(valueThis.A) - int(valueOther.A);
-        const QString RString = ((R < 0) ? "-" : "") + QString::number(std::abs(R), formatBase);
-        const QString GString = ((G < 0) ? "-" : "") + QString::number(std::abs(G), formatBase);
-        const QString BString = ((B < 0) ? "-" : "") + QString::number(std::abs(B), formatBase);
+        const auto pos = QPoint(x, y);
+        const auto diffValues = formatPixelValueDifference(this->currentFrameRawData,
+                                                           this->srcPixelFormat,
+                                                           this->frameSize,
+                                                           rgbItem2->currentFrameRawData,
+                                                           rgbItem2->srcPixelFormat,
+                                                           rgbItem2->frameSize,
+                                                           pos,
+                                                           formatBase);
+        const auto R = getPixelComponentValueFromBuffer(
+                           this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pos, Channel::Red) -
+                       getPixelComponentValueFromBuffer(rgbItem2->currentFrameRawData,
+                                                       rgbItem2->srcPixelFormat,
+                                                       rgbItem2->frameSize,
+                                                       pos,
+                                                       Channel::Red);
+        const auto G = getPixelComponentValueFromBuffer(
+                           this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pos, Channel::Green) -
+                       getPixelComponentValueFromBuffer(rgbItem2->currentFrameRawData,
+                                                       rgbItem2->srcPixelFormat,
+                                                       rgbItem2->frameSize,
+                                                       pos,
+                                                       Channel::Green);
+        const auto B = getPixelComponentValueFromBuffer(
+                           this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pos, Channel::Blue) -
+                       getPixelComponentValueFromBuffer(rgbItem2->currentFrameRawData,
+                                                       rgbItem2->srcPixelFormat,
+                                                       rgbItem2->frameSize,
+                                                       pos,
+                                                       Channel::Blue);
+        const auto A = (srcPixelFormat.hasAlpha() && rgbItem2->srcPixelFormat.hasAlpha())
+                           ? getPixelComponentValueFromBuffer(this->currentFrameRawData,
+                                                              this->srcPixelFormat,
+                                                              this->frameSize,
+                                                              pos,
+                                                              Channel::Alpha) -
+                                 getPixelComponentValueFromBuffer(rgbItem2->currentFrameRawData,
+                                                                 rgbItem2->srcPixelFormat,
+                                                                 rgbItem2->frameSize,
+                                                                 pos,
+                                                                 Channel::Alpha)
+                           : 0.0;
 
         if (markDifference)
-          painter->setPen((R == 0 && G == 0 && B == 0 && (!srcPixelFormat.hasAlpha() || A == 0))
+          painter->setPen((R == 0.0 && G == 0.0 && B == 0.0 &&
+                           (!srcPixelFormat.hasAlpha() || !rgbItem2->srcPixelFormat.hasAlpha() || A == 0.0))
                               ? Qt::white
                               : Qt::black);
         else
-          painter->setPen((R < 0 && G < 0 && B < 0) ? Qt::white : Qt::black);
+          painter->setPen((R < 0.0 && G < 0.0 && B < 0.0) ? Qt::white : Qt::black);
 
-        if (srcPixelFormat.hasAlpha())
-        {
-          const QString AString = ((A < 0) ? "-" : "") + QString::number(std::abs(A), formatBase);
-          valText = QString("R%1\nG%2\nB%3\nA%4").arg(RString, GString, BString, AString);
-        }
-        else
-          valText = QString("R%1\nG%2\nB%3").arg(RString, GString, BString);
+        valText = buildPixelText(diffValues);
       }
       else
       {
-        rgba_t value = getPixelValue(QPoint(x, y));
-        if (srcPixelFormat.hasAlpha())
-          valText = QString("R%1\nG%2\nB%3\nA%4")
-                        .arg(value.R, 0, formatBase)
-                        .arg(value.G, 0, formatBase)
-                        .arg(value.B, 0, formatBase)
-                        .arg(value.A, 0, formatBase);
+        const auto pos = QPoint(x, y);
+
+        if (floatSampleType)
+        {
+          valText = buildPixelText(formatPixelValues(
+              this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pos, formatBase));
+
+          const auto displayPixel = getPixelVal(x, y);
+          painter->setPen((qRed(displayPixel) < 128 && qGreen(displayPixel) < 128 &&
+                           qBlue(displayPixel) < 128)
+                              ? Qt::white
+                              : Qt::black);
+        }
         else
-          valText = QString("R%1\nG%2\nB%3")
-                        .arg(value.R, 0, formatBase)
-                        .arg(value.G, 0, formatBase)
-                        .arg(value.B, 0, formatBase);
-        painter->setPen(
-            (value.R < drawWhitLevel && value.G < drawWhitLevel && value.B < drawWhitLevel)
-                ? Qt::white
-                : Qt::black);
+        {
+          valText = buildPixelText(formatPixelValues(
+              this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pos, formatBase));
+
+          rgba_t value = getPixelValue(pos);
+          painter->setPen(
+              (value.R < drawWhitLevel && value.G < drawWhitLevel && value.B < drawWhitLevel)
+                  ? Qt::white
+                  : Qt::black);
+        }
       }
 
       painter->drawText(pixelRect, Qt::AlignCenter, valText);

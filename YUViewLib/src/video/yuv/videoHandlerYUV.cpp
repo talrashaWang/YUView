@@ -1936,6 +1936,221 @@ float readFloat32Sample(const unsigned char *src, int idx, bool bigEndian)
   return value;
 }
 
+double readRawSampleAsDouble(const unsigned char *src,
+                             int                  idx,
+                             const PixelFormatYUV &format)
+{
+  if (format.getSampleType() == SampleType::Float32)
+    return double(readFloat32Sample(src, idx, format.isBigEndian()));
+  if (format.getSampleType() == SampleType::UInt32)
+    return double(readUInt32Sample(src, idx, format.isBigEndian()));
+
+  return double(getValueFromSource(src, idx, format.getBitsPerSample(), format.isBigEndian()));
+}
+
+struct RawYUVValue
+{
+  double Y{};
+  double U{};
+  double V{};
+};
+
+RawYUVValue getRawPixelValueFromBuffer(const QByteArray     &sourceBuffer,
+                                       const PixelFormatYUV &format,
+                                       const Size            frameSize,
+                                       const QPoint         &pixelPos)
+{
+  RawYUVValue value{};
+
+  if (auto predefinedFormat = format.getPredefinedFormat())
+  {
+    if (predefinedFormat == PredefinedPixelFormat::V210)
+    {
+      const auto integerValue = getPixelValueV210(sourceBuffer, frameSize, pixelPos);
+      value.Y                 = integerValue.Y;
+      value.U                 = integerValue.U;
+      value.V                 = integerValue.V;
+    }
+    return value;
+  }
+
+  const auto w = frameSize.width;
+  const auto h = frameSize.height;
+
+  if (format.isPlanar())
+  {
+    const auto componentSizeLuma   = w * h;
+    const auto componentSizeChroma = (w / format.getSubsamplingHor()) *
+                                     (h / format.getSubsamplingVer());
+    const auto nrBytesLumaPlane   = componentSizeLuma * int(format.getBytesPerSample());
+    const auto nrBytesChromaPlane = componentSizeChroma * int(format.getBytesPerSample());
+
+    const auto srcY = reinterpret_cast<const unsigned char *>(sourceBuffer.constData());
+    value.Y         = readRawSampleAsDouble(srcY, w * pixelPos.y() + pixelPos.x(), format);
+
+    if (format.getSubsampling() != Subsampling::YUV_400)
+    {
+      const bool uFirst =
+          (format.getPlaneOrder() == PlaneOrder::YUV || format.getPlaneOrder() == PlaneOrder::YUVA);
+      const bool hasAlpha = (format.getPlaneOrder() == PlaneOrder::YUVA ||
+                             format.getPlaneOrder() == PlaneOrder::YVUA);
+      const auto offsetCoordinateUV =
+          (w / format.getSubsamplingHor() * (pixelPos.y() / format.getSubsamplingVer())) +
+          pixelPos.x() / format.getSubsamplingHor();
+
+      if (format.isUVInterleaved())
+      {
+        const auto srcUVA = srcY + nrBytesLumaPlane;
+        const auto mult   = hasAlpha ? 3 : 2;
+        const auto offset = offsetCoordinateUV * mult;
+
+        value.U = readRawSampleAsDouble(srcUVA, offset + (uFirst ? 0 : 1), format);
+        value.V = readRawSampleAsDouble(srcUVA, offset + (uFirst ? 1 : 0), format);
+      }
+      else
+      {
+        const auto srcU =
+            uFirst ? srcY + nrBytesLumaPlane : srcY + nrBytesLumaPlane + nrBytesChromaPlane;
+        const auto srcV =
+            uFirst ? srcY + nrBytesLumaPlane + nrBytesChromaPlane : srcY + nrBytesLumaPlane;
+
+        value.U = readRawSampleAsDouble(srcU, offsetCoordinateUV, format);
+        value.V = readRawSampleAsDouble(srcV, offsetCoordinateUV, format);
+      }
+    }
+  }
+  else
+  {
+    const auto packing = format.getPackingOrder();
+    if (format.getSubsampling() == Subsampling::YUV_422)
+    {
+      const int oY = (packing == PackingOrder::YUYV || packing == PackingOrder::YVYU) ? 0 : 1;
+      const int oU = (packing == PackingOrder::UYVY)   ? 0
+                     : (packing == PackingOrder::YUYV) ? 1
+                     : (packing == PackingOrder::VYUY) ? 2
+                                                       : 3;
+      const int oV = (packing == PackingOrder::VYUY)   ? 0
+                     : (packing == PackingOrder::YVYU) ? 1
+                     : (packing == PackingOrder::UYVY) ? 2
+                                                       : 3;
+
+      if (format.isBytePacking() && format.getBitsPerSample() == 10)
+      {
+        const auto offsetInInput = (pixelPos.y() * (w / 2) + pixelPos.x() / 2) * 5;
+        const auto src =
+            reinterpret_cast<const unsigned char *>(sourceBuffer.constData()) + offsetInInput;
+
+        unsigned short values[4];
+        values[0] = (src[0] << 2) + (src[1] >> 6);
+        values[1] = ((src[1] & 0x3f) << 4) + (src[2] >> 4);
+        values[2] = ((src[2] & 0x0f) << 6) + (src[3] >> 2);
+        values[3] = ((src[3] & 0x03) << 8) + src[4];
+
+        value.Y = values[(pixelPos.x() % 2 == 0) ? oY : oY + 2];
+        value.U = values[oU];
+        value.V = values[oV];
+      }
+      else
+      {
+        const auto bytesPerSample = int(format.getBytesPerSample());
+        const auto offsetSrc = (w * 2 * pixelPos.y() + (pixelPos.x() / 2 * 4)) * bytesPerSample;
+        const auto src =
+            reinterpret_cast<const unsigned char *>(sourceBuffer.constData()) + offsetSrc;
+
+        value.Y = readRawSampleAsDouble(src, (pixelPos.x() % 2 == 0) ? oY : oY + 2, format);
+        value.U = readRawSampleAsDouble(src, oU, format);
+        value.V = readRawSampleAsDouble(src, oV, format);
+      }
+    }
+    else if (format.getSubsampling() == Subsampling::YUV_444)
+    {
+      const int oY = (packing == PackingOrder::AYUV) ? 1 : (packing == PackingOrder::VUYA) ? 2 : 0;
+      const int oU = (packing == PackingOrder::YUV || packing == PackingOrder::YUVA ||
+                      packing == PackingOrder::VUYA)
+                         ? 1
+                         : 2;
+      const int oV = (packing == PackingOrder::YVU)    ? 1
+                     : (packing == PackingOrder::AYUV) ? 3
+                     : (packing == PackingOrder::VUYA) ? 0
+                                                       : 2;
+      const auto nrComponents =
+          (packing == PackingOrder::YUV || packing == PackingOrder::YVU) ? 3 : 4;
+      const auto offsetSrc =
+          (w * pixelPos.y() + pixelPos.x()) * nrComponents * int(format.getBytesPerSample());
+      const auto src =
+          reinterpret_cast<const unsigned char *>(sourceBuffer.constData()) + offsetSrc;
+
+      value.Y = readRawSampleAsDouble(src, oY, format);
+      value.U = readRawSampleAsDouble(src, oU, format);
+      value.V = readRawSampleAsDouble(src, oV, format);
+    }
+  }
+
+  return value;
+}
+
+QString formatRawSampleValue(const double value, const bool useFloatFormatting, const int formatBase)
+{
+  if (useFloatFormatting)
+  {
+    auto text = QString::number(value, 'g', 9);
+    if (!text.contains('.') && !text.contains('e') && !text.contains('E'))
+      text += ".0";
+    return text;
+  }
+
+  return QString::number(static_cast<qulonglong>(std::llround(value)), formatBase);
+}
+
+QString formatRawSampleDifference(const double value,
+                                  const bool   useFloatFormatting,
+                                  const int    formatBase)
+{
+  if (useFloatFormatting)
+    return formatRawSampleValue(value, true, formatBase);
+
+  const auto roundedValue = static_cast<qlonglong>(std::llround(value));
+  return ((roundedValue < 0) ? "-" : "") +
+         QString::number(static_cast<qulonglong>(std::llabs(roundedValue)), formatBase);
+}
+
+QStringPairList formatPixelValues(const RawYUVValue &value,
+                                  const PixelFormatYUV &format,
+                                  const int             formatBase)
+{
+  const auto      useFloatFormatting = format.getSampleType() == SampleType::Float32;
+  QStringPairList values;
+  values.append(QStringPair("Y", formatRawSampleValue(value.Y, useFloatFormatting, formatBase)));
+  if (format.getSubsampling() != Subsampling::YUV_400)
+  {
+    values.append(QStringPair("U", formatRawSampleValue(value.U, useFloatFormatting, formatBase)));
+    values.append(QStringPair("V", formatRawSampleValue(value.V, useFloatFormatting, formatBase)));
+  }
+  return values;
+}
+
+QStringPairList formatPixelValueDifference(const RawYUVValue &valueA,
+                                           const PixelFormatYUV &formatA,
+                                           const RawYUVValue &valueB,
+                                           const PixelFormatYUV &formatB,
+                                           const int             formatBase)
+{
+  const auto useFloatFormatting = formatA.getSampleType() == SampleType::Float32 ||
+                                  formatB.getSampleType() == SampleType::Float32;
+  QStringPairList values;
+  values.append(
+      QStringPair("Y", formatRawSampleDifference(valueA.Y - valueB.Y, useFloatFormatting, formatBase)));
+  if (formatA.getSubsampling() != Subsampling::YUV_400 &&
+      formatB.getSubsampling() != Subsampling::YUV_400)
+  {
+    values.append(QStringPair(
+        "U", formatRawSampleDifference(valueA.U - valueB.U, useFloatFormatting, formatBase)));
+    values.append(QStringPair(
+        "V", formatRawSampleDifference(valueA.V - valueB.V, useFloatFormatting, formatBase)));
+  }
+  return values;
+}
+
 std::pair<double, double> determineFloatRange(const unsigned char *src,
                                               int                  sampleCount,
                                               int                  valueSkip,
@@ -3075,8 +3290,10 @@ QStringPairList videoHandlerYUV::getPixelValues(const QPoint &pixelPos,
     if (pixelPos.x() < 0 || pixelPos.x() >= width || pixelPos.y() < 0 || pixelPos.y() >= height)
       return QStringPairList();
 
-    yuv_t thisValue  = getPixelValue(pixelPos);
-    yuv_t otherValue = yuvItem2->getPixelValue(pixelPos);
+    auto thisValue = getRawPixelValueFromBuffer(
+        this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pixelPos);
+    auto otherValue = getRawPixelValueFromBuffer(
+        yuvItem2->currentFrameRawData, yuvItem2->srcPixelFormat, yuvItem2->frameSize, pixelPos);
 
     // For difference items, we support difference bit depths for the two items.
     // If the bit depth is different, we scale to value with the lower bit depth to the higher bit
@@ -3091,30 +3308,19 @@ QStringPairList videoHandlerYUV::getPixelValues(const QPoint &pixelPos,
 
     if (bitDepthScaling[0])
     {
-      thisValue.Y = thisValue.Y << depthScale;
-      thisValue.U = thisValue.U << depthScale;
-      thisValue.V = thisValue.V << depthScale;
+      thisValue.Y *= double(1u << depthScale);
+      thisValue.U *= double(1u << depthScale);
+      thisValue.V *= double(1u << depthScale);
     }
     else if (bitDepthScaling[1])
     {
-      otherValue.Y = otherValue.Y << depthScale;
-      otherValue.U = otherValue.U << depthScale;
-      otherValue.V = otherValue.V << depthScale;
+      otherValue.Y *= double(1u << depthScale);
+      otherValue.U *= double(1u << depthScale);
+      otherValue.V *= double(1u << depthScale);
     }
 
-    const int     Y       = int(thisValue.Y) - int(otherValue.Y);
-    const QString YString = ((Y < 0) ? "-" : "") + QString::number(std::abs(Y), formatBase);
-    values.append(QStringPair("Y", YString));
-
-    if (srcPixelFormat.getSubsampling() != Subsampling::YUV_400)
-    {
-      const int     U       = int(thisValue.U) - int(otherValue.U);
-      const int     V       = int(thisValue.V) - int(otherValue.V);
-      const QString UString = ((U < 0) ? "-" : "") + QString::number(std::abs(U), formatBase);
-      const QString VString = ((V < 0) ? "-" : "") + QString::number(std::abs(V), formatBase);
-      values.append(QStringPair("U", UString));
-      values.append(QStringPair("V", VString));
-    }
+    values = formatPixelValueDifference(
+        thisValue, srcPixelFormat, otherValue, yuvItem2->srcPixelFormat, formatBase);
   }
   else
   {
@@ -3128,36 +3334,36 @@ QStringPairList videoHandlerYUV::getPixelValues(const QPoint &pixelPos,
     if (pixelPos.x() < 0 || pixelPos.x() >= width || pixelPos.y() < 0 || pixelPos.y() >= height)
       return QStringPairList();
 
-    const yuv_t value = getPixelValue(pixelPos);
+    const auto value = getRawPixelValueFromBuffer(
+        this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pixelPos);
 
     if (showPixelValuesAsDiff)
     {
       // If 'showPixelValuesAsDiff' is set, this is the zero value
-      const int differenceZeroValue = 1 << (srcPixelFormat.getBitsPerSample() - 1);
+      const double differenceZeroValue =
+          (srcPixelFormat.getSampleType() == SampleType::Float32)
+              ? 0.0
+              : double(1u << (srcPixelFormat.getBitsPerSample() - 1));
 
-      const int     Y       = int(value.Y) - differenceZeroValue;
-      const QString YString = ((Y < 0) ? "-" : "") + QString::number(std::abs(Y), formatBase);
+      const auto    Y       = value.Y - differenceZeroValue;
+      const QString YString = formatRawSampleDifference(
+          Y, srcPixelFormat.getSampleType() == SampleType::Float32, formatBase);
       values.append(QStringPair("Y", YString));
 
       if (srcPixelFormat.getSubsampling() != Subsampling::YUV_400)
       {
-        const int     U       = int(value.U) - differenceZeroValue;
-        const int     V       = int(value.V) - differenceZeroValue;
-        const QString UString = ((U < 0) ? "-" : "") + QString::number(std::abs(U), formatBase);
-        const QString VString = ((V < 0) ? "-" : "") + QString::number(std::abs(V), formatBase);
+        const auto    U       = value.U - differenceZeroValue;
+        const auto    V       = value.V - differenceZeroValue;
+        const QString UString = formatRawSampleDifference(
+            U, srcPixelFormat.getSampleType() == SampleType::Float32, formatBase);
+        const QString VString = formatRawSampleDifference(
+            V, srcPixelFormat.getSampleType() == SampleType::Float32, formatBase);
         values.append(QStringPair("U", UString));
         values.append(QStringPair("V", VString));
       }
     }
     else
-    {
-      values.append(QStringPair("Y", QString::number(value.Y, formatBase)));
-      if (srcPixelFormat.getSubsampling() != Subsampling::YUV_400)
-      {
-        values.append(QStringPair("U", QString::number(value.U, formatBase)));
-        values.append(QStringPair("V", QString::number(value.V, formatBase)));
-      }
-    }
+      values = formatPixelValues(value, srcPixelFormat, formatBase);
   }
 
   return values;
@@ -3243,7 +3449,10 @@ void videoHandlerYUV::drawPixelValues(QPainter     *painter,
 
   // If the Y is below this value, use white text, otherwise black text
   // If there is a second item, a difference will be drawn. A difference of 0 is displayed as gray.
-  const int whiteLimit = (yuvItem2) ? 0 : 1 << (srcPixelFormat.getBitsPerSample() - 1);
+  const double whiteLimit =
+      (yuvItem2 || srcPixelFormat.getSampleType() == SampleType::Float32)
+          ? 0.0
+          : double(1u << (srcPixelFormat.getBitsPerSample() - 1));
 
   // Are there chroma components?
   const bool chromaPresent = (srcPixelFormat.getSubsampling() != Subsampling::YUV_400);
@@ -3258,7 +3467,10 @@ void videoHandlerYUV::drawPixelValues(QPainter     *painter,
   const int subsamplingY = srcPixelFormat.getSubsamplingVer();
 
   // If 'showPixelValuesAsDiff' is set, this is the zero value
-  const int differenceZeroValue = 1 << (srcPixelFormat.getBitsPerSample() - 1);
+  const double differenceZeroValue =
+      (srcPixelFormat.getSampleType() == SampleType::Float32)
+          ? 0.0
+          : double(1u << (srcPixelFormat.getBitsPerSample() - 1));
 
   const auto mathParameters = this->conversionSettings.mathParameters;
 
@@ -3272,60 +3484,82 @@ void videoHandlerYUV::drawPixelValues(QPainter     *painter,
       pixelRect.moveCenter(pixCenter);
 
       // Get the YUV values to show
-      int  Y, U, V;
+      double Y, U, V;
       bool drawWhite;
       if (useDiffValues)
       {
-        auto thisValue  = getPixelValue(QPoint(x, y));
-        auto otherValue = yuvItem2->getPixelValue(QPoint(x, y));
+        const auto pixelPos   = QPoint(x, y);
+        auto       thisValue  = getRawPixelValueFromBuffer(
+            this->currentFrameRawData, this->srcPixelFormat, this->frameSize, pixelPos);
+        auto otherValue = getRawPixelValueFromBuffer(
+            yuvItem2->currentFrameRawData, yuvItem2->srcPixelFormat, yuvItem2->frameSize, pixelPos);
 
         // Do we have to scale one of the values (bit depth different)
         if (bitDepthScaling[0])
         {
-          thisValue.Y = thisValue.Y << depthScale;
-          thisValue.U = thisValue.U << depthScale;
-          thisValue.V = thisValue.V << depthScale;
+          thisValue.Y *= double(1u << depthScale);
+          thisValue.U *= double(1u << depthScale);
+          thisValue.V *= double(1u << depthScale);
         }
         else if (bitDepthScaling[1])
         {
-          otherValue.Y = otherValue.Y << depthScale;
-          otherValue.U = otherValue.U << depthScale;
-          otherValue.V = otherValue.V << depthScale;
+          otherValue.Y *= double(1u << depthScale);
+          otherValue.U *= double(1u << depthScale);
+          otherValue.V *= double(1u << depthScale);
         }
 
-        Y = int(thisValue.Y) - int(otherValue.Y);
-        U = int(thisValue.U) - int(otherValue.U);
-        V = int(thisValue.V) - int(otherValue.V);
+        Y = thisValue.Y - otherValue.Y;
+        U = thisValue.U - otherValue.U;
+        V = thisValue.V - otherValue.V;
 
         if (markDifference)
-          drawWhite = (Y == 0);
+          drawWhite = (Y == 0.0);
         else
           drawWhite =
               (mathParameters.at(Component::Luma).invert) ? (Y > whiteLimit) : (Y < whiteLimit);
       }
       else if (showPixelValuesAsDiff)
       {
-        yuv_t value = getPixelValue(QPoint(x, y));
-        Y           = value.Y - differenceZeroValue;
-        U           = value.U - differenceZeroValue;
-        V           = value.V - differenceZeroValue;
+        const auto value = getRawPixelValueFromBuffer(
+            this->currentFrameRawData, this->srcPixelFormat, this->frameSize, QPoint(x, y));
+        Y = value.Y - differenceZeroValue;
+        U = value.U - differenceZeroValue;
+        V = value.V - differenceZeroValue;
 
-        drawWhite = (mathParameters.at(Component::Luma).invert) ? (Y > 0) : (Y < 0);
+        drawWhite = (mathParameters.at(Component::Luma).invert) ? (Y > 0.0) : (Y < 0.0);
       }
       else
       {
-        yuv_t value = getPixelValue(QPoint(x, y));
-        Y           = int(value.Y);
-        U           = int(value.U);
-        V           = int(value.V);
-        drawWhite =
-            (mathParameters.at(Component::Luma).invert) ? (Y > whiteLimit) : (Y < whiteLimit);
+        const auto value = getRawPixelValueFromBuffer(
+            this->currentFrameRawData, this->srcPixelFormat, this->frameSize, QPoint(x, y));
+        Y = value.Y;
+        U = value.U;
+        V = value.V;
+
+        if (srcPixelFormat.getSampleType() == SampleType::Float32)
+        {
+          const auto displayPixel = getPixelVal(x, y);
+          drawWhite = qRed(displayPixel) < 128 && qGreen(displayPixel) < 128 &&
+                      qBlue(displayPixel) < 128;
+        }
+        else
+          drawWhite =
+              (mathParameters.at(Component::Luma).invert) ? (Y > whiteLimit) : (Y < whiteLimit);
       }
 
-      const int     formatBase = settings.value("ShowPixelValuesHex").toBool() ? 16 : 10;
-      const QString YString    = ((Y < 0) ? "-" : "") + QString::number(std::abs(Y), formatBase);
-      const QString UString    = ((U < 0) ? "-" : "") + QString::number(std::abs(U), formatBase);
-      const QString VString    = ((V < 0) ? "-" : "") + QString::number(std::abs(V), formatBase);
+      const int  formatBase          = settings.value("ShowPixelValuesHex").toBool() ? 16 : 10;
+      const bool useFloatFormatting  = srcPixelFormat.getSampleType() == SampleType::Float32 ||
+                                      (yuvItem2 && yuvItem2->srcPixelFormat.getSampleType() ==
+                                                       SampleType::Float32);
+      const bool useDifferenceFormat = useDiffValues || showPixelValuesAsDiff;
+      const auto formatValue         = [=](const double value) {
+        return useDifferenceFormat
+                   ? formatRawSampleDifference(value, useFloatFormatting, formatBase)
+                   : formatRawSampleValue(value, useFloatFormatting, formatBase);
+      };
+      const QString YString = formatValue(Y);
+      const QString UString = formatValue(U);
+      const QString VString = formatValue(V);
 
       painter->setPen(drawWhite ? Qt::white : Qt::black);
 

@@ -105,6 +105,10 @@ template <int bitDepth> double readRawSampleAsDouble(const UintValueType<bitDept
   return static_cast<double>(value);
 }
 
+int getOffsetToFirstByteOfComponent(const Channel         channel,
+                                    const PixelFormatRGB &pixelFormat,
+                                    const Size            frameSize);
+
 template <int bitDepth>
 FloatMappingRange determineFloatMappingRange(const QByteArray &    sourceBuffer,
                                              const PixelFormatRGB &srcPixelFormat,
@@ -140,7 +144,8 @@ FloatMappingRange determineFloatMappingRange(const QByteArray &    sourceBuffer,
 
   for (unsigned i = 0; i < frameSize.width * frameSize.height; ++i)
   {
-    for (auto src : {srcR, srcG, srcB})
+    InValueType srcComponents[3] = {srcR, srcG, srcB};
+    for (auto src : srcComponents)
     {
       const auto value = readRawSampleAsDouble<bitDepth>(src, srcPixelFormat);
       minValue         = std::min(minValue, value);
@@ -412,6 +417,29 @@ rgba_t getPixelValue(const QByteArray     &sourceBuffer,
   return value;
 }
 
+template <int bitDepth>
+double getPixelComponentValue(const QByteArray     &sourceBuffer,
+                              const PixelFormatRGB &srcPixelFormat,
+                              const Size            frameSize,
+                              const QPoint         &pixelPos,
+                              const Channel         channel)
+{
+  if (channel == Channel::Alpha && !srcPixelFormat.hasAlpha())
+    return 0.0;
+
+  const auto offsetToNextValue =
+    srcPixelFormat.getDataLayout() == DataLayout::Planar ? 1 : srcPixelFormat.nrChannels();
+  const auto offsetPixelPos = frameSize.width * pixelPos.y() + pixelPos.x();
+
+  using InValueType = UintValueType<bitDepth>;
+
+  const auto rawData  = (InValueType)sourceBuffer.data();
+  auto       srcPixel = rawData + offsetPixelPos * offsetToNextValue;
+  const auto offset   = getOffsetToFirstByteOfComponent(channel, srcPixelFormat, frameSize);
+
+  return readRawSampleAsDouble<bitDepth>(srcPixel + offset, srcPixelFormat);
+}
+
 } // namespace
 
 void convertInputRGBToARGB(const QByteArray     &sourceBuffer,
@@ -555,6 +583,27 @@ rgba_t getPixelValueFromBuffer(const QByteArray     &sourceBuffer,
     return getPixelValue<16>(sourceBuffer, srcPixelFormat, frameSize, pixelPos);
   else
     return getPixelValue<32>(sourceBuffer, srcPixelFormat, frameSize, pixelPos);
+}
+
+double getPixelComponentValueFromBuffer(const QByteArray     &sourceBuffer,
+                                        const PixelFormatRGB &srcPixelFormat,
+                                        const Size            frameSize,
+                                        const QPoint         &pixelPos,
+                                        const Channel         channel)
+{
+  const auto bitsPerSample = srcPixelFormat.getBitsPerSample();
+  if (bitsPerSample < 8 || bitsPerSample > 32)
+    throw std::invalid_argument("Invalid bit depth in pixel format for conversion");
+
+  if (srcPixelFormat.getSampleType() == SampleType::Float32 && bitsPerSample != 32)
+    throw std::invalid_argument("Float RGB input is only supported for 32-bit storage");
+
+  if (bitsPerSample == 8)
+    return getPixelComponentValue<8>(sourceBuffer, srcPixelFormat, frameSize, pixelPos, channel);
+  else if (bitsPerSample <= 16)
+    return getPixelComponentValue<16>(sourceBuffer, srcPixelFormat, frameSize, pixelPos, channel);
+  else
+    return getPixelComponentValue<32>(sourceBuffer, srcPixelFormat, frameSize, pixelPos, channel);
 }
 
 } // namespace video::rgb

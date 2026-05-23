@@ -82,4 +82,10 @@ rgba_t getPixelValueFromBuffer(const QByteArray     &sourceBuffer,
                                const Size            frameSize,
                                const QPoint         &pixelPos);
 
+double getPixelComponentValueFromBuffer(const QByteArray &    sourceBuffer,
+                                        const PixelFormatRGB &srcPixelFormat,
+                                        const Size            frameSize,
+                                        const QPoint &        pixelPos,
+                                        Channel               channel);
+
 } // namespace video::rgb

@@ -114,6 +114,8 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
   ui.checkBoxShowFilePathSplitMode->setChecked(
       settings.value("ShowFilePathInSplitMode", true).toBool());
   ui.checkBoxPixelValuesHex->setChecked(settings.value("ShowPixelValuesHex", false).toBool());
+  ui.spinBoxPixelValuesFloatPrecision->setValue(
+      settings.value("PixelValuesFloatPrecision", 9).toInt());
 
   // "Caching" tab
   settings.beginGroup("VideoCache");
@@ -481,6 +483,7 @@ void SettingsDialog::on_pushButtonSave_clicked()
                     ui.checkBoxPlaybackControlFullScreen->isChecked());
   settings.setValue("ShowFilePathInSplitMode", ui.checkBoxShowFilePathSplitMode->isChecked());
   settings.setValue("ShowPixelValuesHex", ui.checkBoxPixelValuesHex->isChecked());
+  settings.setValue("PixelValuesFloatPrecision", ui.spinBoxPixelValuesFloatPrecision->value());
 
   // "Caching" tab
   settings.beginGroup("VideoCache");

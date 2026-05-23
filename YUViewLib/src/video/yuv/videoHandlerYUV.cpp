@@ -2093,7 +2093,9 @@ QString formatRawSampleValue(const double value, const bool useFloatFormatting, 
 {
   if (useFloatFormatting)
   {
-    auto text = QString::number(value, 'g', 9);
+    const auto precision =
+        functions::clip(QSettings().value("PixelValuesFloatPrecision", 9).toInt(), 1, 17);
+    auto       text      = QString::number(value, 'g', precision);
     if (!text.contains('.') && !text.contains('e') && !text.contains('E'))
       text += ".0";
     return text;

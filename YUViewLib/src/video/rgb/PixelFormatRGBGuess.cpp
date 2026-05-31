@@ -72,7 +72,7 @@ bool doesPixelFormatMatchFileSize(const PixelFormatRGB         &pixelFormat,
   if (!fileSize)
     return true;
 
-  const auto bytesPerFrame = pixelFormat.getBytesPerFrame(frameSize);
+  const auto bytesPerFrame = pixelFormat.bytesPerFrame(frameSize);
   if (bytesPerFrame <= 0)
     return false;
 
@@ -83,11 +83,15 @@ bool doesPixelFormatMatchFileSize(const PixelFormatRGB         &pixelFormat,
 } // namespace
 
 std::optional<PixelFormatRGB> checkForPixelFormatIndicatorInName(
-  const std::string &filename, const Size &frameSize, const std::optional<std::int64_t> &fileSize)
+  const std::string &                filename,
+  const Size &                       frameSize,
+  const std::optional<std::int64_t> &fileSize,
+  const std::optional<unsigned> &    guessedBitDepth)
 {
   std::string matcher = "(?:_|\\.|-)(";
 
   std::map<std::string, PixelFormatRGB> stringToMatchingFormat;
+  std::map<std::string, bool>           stringHasExplicitBitDepth;
   for (const auto &[channelOrder, channelOrderName] : ChannelOrderMapper)
   {
     for (auto alphaMode : {AlphaMode::None, AlphaMode::First, AlphaMode::Last})
@@ -117,6 +121,7 @@ std::optional<PixelFormatRGB> checkForPixelFormatIndicatorInName(
           name += bitDepthString + endiannessName;
           stringToMatchingFormat[name] =
             PixelFormatRGB(bitDepth, DataLayout::Packed, channelOrder, alphaMode, endianness);
+          stringHasExplicitBitDepth[name] = !bitDepthString.empty();
           matcher += name + "|";
         }
       }
@@ -142,24 +147,31 @@ std::optional<PixelFormatRGB> checkForPixelFormatIndicatorInName(
   auto matchName = match.substr(1, match.size() - 2);
 
   auto format = stringToMatchingFormat[matchName];
+  if (!stringHasExplicitBitDepth[matchName] && guessedBitDepth)
+    format.setBitsPerSample(*guessedBitDepth);
+
   if (doesPixelFormatMatchFileSize(format, frameSize, fileSize))
   {
-    if (format.getPredefinedPixelFormat())
-      return format;
-
     const auto dataLayout = findDataLayoutInName(filename);
-    return PixelFormatRGB(format.getBitsPerComponent(),
+    const auto alphaMode = matchName.front() == 'a'   ? AlphaMode::First
+                           : matchName.back() == 'a' ? AlphaMode::Last
+                                                     : AlphaMode::None;
+    return PixelFormatRGB(format.getBitsPerSample(),
                           dataLayout,
                           format.getChannelOrder(),
-                          format.getAlphaMode(),
-                          format.getEndianness());
+                          alphaMode,
+                          format.getEndianess(),
+                          format.getSampleType());
   }
 
   return {};
 }
 
 std::optional<PixelFormatRGB> checkForPixelFormatIndicatorInFileExtension(
-  const std::string &filename, const Size &frameSize, const std::optional<std::int64_t> &fileSize)
+  const std::string &                filename,
+  const Size &                       frameSize,
+  const std::optional<std::int64_t> &fileSize,
+  const std::optional<unsigned> &    guessedBitDepth)
 {
   const auto fileExtension = std::filesystem::path(filename).extension();
 
@@ -167,15 +179,16 @@ std::optional<PixelFormatRGB> checkForPixelFormatIndicatorInFileExtension(
   {
     if (fileExtension == ("." + functions::toLower(name)))
     {
-      auto format = PixelFormatRGB(8, DataLayout::Packed, channelOrder);
+      auto format = PixelFormatRGB(guessedBitDepth.value_or(8), DataLayout::Packed, channelOrder);
       if (doesPixelFormatMatchFileSize(format, frameSize, fileSize))
       {
         const auto dataLayout = findDataLayoutInName(filename);
-        return PixelFormatRGB(format.getBitsPerComponent(),
+        return PixelFormatRGB(format.getBitsPerSample(),
                               dataLayout,
                               format.getChannelOrder(),
-                              format.getAlphaMode(),
-                              format.getEndianness());
+                              format.hasAlpha() ? AlphaMode::Last : AlphaMode::None,
+                              format.getEndianess(),
+                              format.getSampleType());
       }
     }
   }
@@ -222,15 +235,19 @@ PixelFormatRGB guessPixelFormatFromSizeAndName(const GuessedFrameFormat &guessed
   if (const auto pixelFormat = checkSpecificFileExtensions(filename, frameSize, fileSize))
     return *pixelFormat;
 
-  if (const auto pixelFormat = checkForPixelFormatIndicatorInName(filename, frameSize, fileSize))
+  if (const auto pixelFormat = checkForPixelFormatIndicatorInName(
+          filename, frameSize, fileSize, guessedFrameFormat.bitDepth))
     return *pixelFormat;
 
   if (const auto pixelFormat =
-        checkForPixelFormatIndicatorInFileExtension(filename, frameSize, fileSize))
+          filename, frameSize, fileSize, guessedFrameFormat.bitDepth))
     return *pixelFormat;
 
   if (const auto pixelFormat = checkForPixelFormatIndicatorInName(
-        functions::toLower(fileInfo.parentFolderName), frameSize, fileSize))
+          functions::toLower(fileInfo.parentFolderName),
+          frameSize,
+          fileSize,
+          guessedFrameFormat.bitDepth))
     return *pixelFormat;
 
   if (guessedFrameFormat.frameSize)

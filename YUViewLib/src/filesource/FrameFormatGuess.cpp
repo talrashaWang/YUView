@@ -34,6 +34,7 @@
 
 #include <common/Functions.h>
 
+#include <QString>
 #include <regex>
 
 namespace filesource::frameFormatGuess
@@ -44,6 +45,15 @@ using functions::toUnsigned;
 
 namespace
 {
+
+std::string pathComponentToUtf8String(const std::filesystem::path &path)
+{
+#ifdef Q_OS_WIN
+  return QString::fromStdWString(path.wstring()).toStdString();
+#else
+  return path.string();
+#endif
+}
 
 GuessedFrameFormat guessFrameSizeFPSAndBitDepthFromName(const std::string &name)
 {
@@ -141,8 +151,8 @@ std::optional<int> guessFPSFromFPSOrHzIndicators(const std::string &name)
 std::optional<unsigned> guessBitDepthFromName(const std::string &name)
 {
   const auto REGEXP_LIST = {
-      "(8|9|10|12|16)-?(bit)",                // E.g. 10bit, 10BIT, 10-bit, 10-BIT
-      "(?:_|\\.|-)(8|9|10|12|16)b(?:_|\\.|-)" // E.g. _16b_ .8b. -12b-
+      "(?:_|\\.|-)([0-9]{1,2})-?bits?(?:_|\\.|-)", // E.g. _10bit_, _13bits_, .10-bit.
+      "(?:_|\\.|-)([0-9]{1,2})b(?:_|\\.|-)"        // E.g. _16b_ .8b. -12b-
   };
 
   for (const auto &regExpStr : REGEXP_LIST)
@@ -152,7 +162,8 @@ std::optional<unsigned> guessBitDepthFromName(const std::string &name)
     if (std::regex_search(name, bitDepthMatcher, strExpr))
     {
       if (const auto bitDepth = toUnsigned(bitDepthMatcher[1].str()))
-        return bitDepth;
+        if (*bitDepth >= 1 && *bitDepth <= 32)
+          return bitDepth;
     }
   }
 
@@ -182,10 +193,10 @@ FileInfoForGuess getFileInfoForGuessFromPath(const std::filesystem::path filePat
 {
   FileInfoForGuess fileInfoForGuess;
 
-  fileInfoForGuess.filename = filePath.filename().string();
+  fileInfoForGuess.filename = pathComponentToUtf8String(filePath.filename());
   // Todo: This is not really correct. We only want the direct parents path and not the whole parent
   // path.
-  fileInfoForGuess.parentFolderName = filePath.parent_path().string();
+  fileInfoForGuess.parentFolderName = pathComponentToUtf8String(filePath.parent_path());
 
   try
   {
@@ -297,7 +308,7 @@ GuessedFrameFormat guessFrameFormat(const FileInfoForGuess &fileInfo)
       return -1;
     };
 
-    const std::vector<unsigned> bitDepthCandidates = {8u, 10u, 12u, 14u, 16u};
+    const std::vector<unsigned> bitDepthCandidates = {8u, 9u, 10u, 11u, 12u, 13u, 14u, 15u, 16u};
     const std::vector<int> subsamplingCandidates = {420, 422, 444, 400};
 
     std::optional<unsigned> pickedBitDepth;

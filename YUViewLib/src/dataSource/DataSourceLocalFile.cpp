@@ -32,6 +32,8 @@
 
 #include "DataSourceLocalFile.h"
 
+#include <QString>
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -42,12 +44,55 @@ namespace datasource
 namespace
 {
 
+std::filesystem::path makeAbsolutePath(const std::filesystem::path &filePath)
+{
+  try
+  {
+    return std::filesystem::absolute(filePath);
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return filePath;
+  }
+}
+
+std::filesystem::path getPathForFileAccess(const std::filesystem::path &filePath)
+{
+#ifdef Q_OS_WIN
+  auto absolutePath = makeAbsolutePath(filePath).wstring();
+
+  if (absolutePath.rfind(L"\\\\?\\", 0) == 0)
+    return std::filesystem::path(absolutePath);
+
+  if (absolutePath.rfind(L"\\\\", 0) == 0)
+    return std::filesystem::path(L"\\\\?\\UNC\\" + absolutePath.substr(2));
+
+  return std::filesystem::path(L"\\\\?\\" + absolutePath);
+#else
+  return makeAbsolutePath(filePath);
+#endif
+}
+
+std::string pathToUtf8String(const std::filesystem::path &filePath)
+{
+#ifdef Q_OS_WIN
+  return QString::fromStdWString(filePath.wstring()).toStdString();
+#else
+  return filePath.string();
+#endif
+}
+
+void openInputFile(std::ifstream &file, const std::filesystem::path &filePath)
+{
+  file.open(getPathForFileAccess(filePath), std::ios_base::in | std::ios_base::binary);
+}
+
 std::optional<std::filesystem::file_time_type>
 getLastWriteTime(const std::filesystem::path &filePath) noexcept
 {
   try
   {
-    return {std::filesystem::last_write_time(filePath)};
+    return {std::filesystem::last_write_time(getPathForFileAccess(filePath))};
   }
   catch (const std::exception &e)
   {
@@ -60,7 +105,8 @@ getLastWriteTime(const std::filesystem::path &filePath) noexcept
 DataSourceLocalFile::DataSourceLocalFile(const std::filesystem::path &filePath)
 {
   this->filePath = filePath;
-  this->file.open(this->filePath.string(), std::ios_base::in | std::ios_base::binary);
+  openInputFile(this->file, this->filePath);
+  this->isFileOpened = this->file.is_open();
   if (this->isOk())
     this->lastWriteTime = getLastWriteTime(this->filePath);
 }
@@ -72,7 +118,7 @@ std::vector<InfoItem> DataSourceLocalFile::getInfoList() const
 
   std::vector<InfoItem> infoList;
   infoList.push_back(
-      InfoItem({"File Path", this->filePath.string(), "The absolute path of the local file"}));
+      InfoItem({"File Path", pathToUtf8String(this->filePath), "The absolute path of the local file"}));
   if (const auto size = this->getFileSize())
     infoList.push_back(InfoItem({"File Size", std::to_string(*size)}));
 
@@ -86,6 +132,9 @@ bool DataSourceLocalFile::atEnd() const
 
 bool DataSourceLocalFile::isOk() const
 {
+  if (!this->isFileOpened)
+    return false;
+
   if (this->file.fail())
     return this->file.eof();
   return true;
@@ -108,19 +157,23 @@ void DataSourceLocalFile::clearFileCache()
   // http://stackoverflow.com/questions/478340/clear-file-cache-to-repeat-performance-testing
   const std::lock_guard<std::mutex> readLock(this->readingMutex);
   this->file.close();
+  this->isFileOpened = false;
 
-  LPCWSTR file = this->filePath.wstring().c_str();
-  HANDLE  hFile =
-      CreateFile(file, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
-  CloseHandle(hFile);
+  const auto accessPath    = getPathForFileAccess(this->filePath);
+  const auto accessPathStr = accessPath.wstring();
+  HANDLE     hFile =
+      CreateFile(accessPathStr.c_str(), GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
+  if (hFile != INVALID_HANDLE_VALUE)
+    CloseHandle(hFile);
 
-  this->file.open(this->filePath.string(), std::ios_base::in | std::ios_base::binary);
+  openInputFile(this->file, this->filePath);
+  this->isFileOpened = this->file.is_open();
 #endif
 }
 
 bool DataSourceLocalFile::wasSourceModified() const
 {
-  if (!this->isOk())
+  if (!this->isOk() || !this->lastWriteTime)
     return false;
 
   if (const auto newTime = getLastWriteTime(this->filePath))
@@ -132,7 +185,9 @@ bool DataSourceLocalFile::wasSourceModified() const
 void DataSourceLocalFile::reloadAndResetDataSource()
 {
   this->file.close();
-  this->file.open(this->filePath.string(), std::ios_base::in | std::ios_base::binary);
+  this->isFileOpened = false;
+  openInputFile(this->file, this->filePath);
+  this->isFileOpened = this->file.is_open();
   if (this->isOk())
     this->lastWriteTime = getLastWriteTime(this->filePath);
 }
@@ -174,8 +229,15 @@ std::optional<std::int64_t> DataSourceLocalFile::getFileSize() const
   if (!this->isOk())
     return {};
 
-  const auto size = std::filesystem::file_size(this->filePath);
-  return static_cast<std::int64_t>(size);
+  try
+  {
+    const auto size = std::filesystem::file_size(getPathForFileAccess(this->filePath));
+    return static_cast<std::int64_t>(size);
+  }
+  catch (const std::filesystem::filesystem_error &)
+  {
+    return {};
+  }
 }
 
 [[nodiscard]] std::filesystem::path DataSourceLocalFile::getFilePath() const

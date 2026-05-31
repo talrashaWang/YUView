@@ -66,7 +66,7 @@ std::vector<unsigned> getDetectionBitDepthList(const std::optional<unsigned> &de
 {
   if (detectedBitrate)
     return {*detectedBitrate};
-  return {10u, 12u, 14u, 16u, 8u};
+  return {10u, 11u, 12u, 13u, 14u, 15u, 16u, 8u, 9u};
 }
 
 std::vector<Subsampling> getDetectionSubsamplingList(Subsampling subsamplingToForceAsFirst,
@@ -416,7 +416,7 @@ std::optional<PixelFormatYUV> ignoreNameAndJustCheckIfSomeBasicFormatsMatchTheFi
   if (guessedFrameFormat.bitDepth)
     testBitDepths.push_back(*guessedFrameFormat.bitDepth);
   else
-    testBitDepths = {8, 9, 10, 12, 14, 16};
+    testBitDepths = {8, 9, 10, 11, 12, 13, 14, 15, 16};
 
   for (const auto &subsampling : testSubsamplings)
   {

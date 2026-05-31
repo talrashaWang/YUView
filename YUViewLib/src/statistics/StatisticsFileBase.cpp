@@ -39,7 +39,7 @@ namespace stats
 
 StatisticsFileBase::StatisticsFileBase(const QString &filename)
 {
-  this->file.openFile(filename.toStdString());
+  this->file.openFile(filename);
   if (!this->file.isOk())
   {
     this->errorMessage = "Error opening file " + filename;

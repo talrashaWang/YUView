@@ -131,6 +131,18 @@ playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
   this->prop.isFileSource          = true;
   this->prop.propertiesWidgetTitle = "Raw File Properties";
 
+  QFileInfo  fi(rawFilePath);
+  const auto ext = fi.suffix().toLower();
+  auto pixelFormatFromMemory = itemMemoryHandler::itemMemoryGetFormat(rawFilePath);
+  this->rawFormat = determineRawFormat(ext, fmt, pixelFormatFromMemory);
+  this->video     = createVideoHandler(this->rawFormat);
+  Q_ASSERT_X(this->video, Q_FUNC_INFO, "No video handler for the raw file format found.");
+  if (!this->video)
+  {
+    this->setError("Error opening the input file. Could not determine the raw file format.");
+    return;
+  }
+
   this->dataSource.openFile(rawFilePath);
 
   if (!this->dataSource.isOk())
@@ -143,13 +155,6 @@ playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
   Size frameSize;
   if (qFrameSize.width() > 0 && qFrameSize.height() > 0)
     frameSize = Size(qFrameSize.width(), qFrameSize.height());
-
-  QFileInfo  fi(rawFilePath);
-  const auto ext = fi.suffix().toLower();
-  auto pixelFormatFromMemory = itemMemoryHandler::itemMemoryGetFormat(rawFilePath);
-  this->rawFormat = determineRawFormat(ext, fmt, pixelFormatFromMemory);
-  this->video     = createVideoHandler(this->rawFormat);
-  Q_ASSERT_X(this->video, Q_FUNC_INFO, "No video handler for the raw file format found.");
 
   if (ext == "y4m")
   {
@@ -210,7 +215,7 @@ playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
 
 void playlistItemRawFile::updateStartEndRange()
 {
-  if (!this->dataSource.isOk() || !this->video->isFormatValid())
+  if (!this->dataSource.isOk() || !this->video || !this->video->isFormatValid())
   {
     this->prop.startEndRange = indexRange(-1, -1);
     return;
@@ -244,6 +249,9 @@ InfoData playlistItemRawFile::getInfo() const
   const auto nrFrames =
     (this->properties().startEndRange.second - this->properties().startEndRange.first + 1);
   info.items.append(InfoItem("Num Frames", std::to_string(nrFrames)));
+  if (!this->video)
+    return info;
+
   info.items.append(InfoItem("Bytes per Frame", std::to_string(this->video->getBytesPerFrame())));
 
   if (this->dataSource.isOk() && this->video->isFormatValid() && !this->isY4MFile)
@@ -580,7 +588,8 @@ playlistItemRawFile *playlistItemRawFile::newplaylistItemRawFile(const YUViewDom
   // We can still not be sure that the file really exists, but we gave our best to try to find it.
   auto newFile = new playlistItemRawFile(filePath, {}, {}, type);
 
-  newFile->video->loadPlaylist(root);
+  if (newFile->video)
+    newFile->video->loadPlaylist(root);
   playlistItem::loadPropertiesFromPlaylist(root, newFile);
 
   return newFile;
@@ -588,6 +597,9 @@ playlistItemRawFile *playlistItemRawFile::newplaylistItemRawFile(const YUViewDom
 
 void playlistItemRawFile::loadRawData(int frameIdx)
 {
+  if (!this->video)
+    return;
+
   if (!this->video->isFormatValid())
     return;
 
@@ -665,6 +677,11 @@ void playlistItemRawFile::recreateVideoHandler(video::RawFormat newRawFormat)
 
   auto newVideo = createVideoHandler(newRawFormat);
   Q_ASSERT_X(newVideo, Q_FUNC_INFO, "No video handler for the selected raw format found.");
+  if (!newVideo)
+  {
+    this->setError("Error changing the raw file format.");
+    return;
+  }
 
   this->video     = std::move(newVideo);
   this->rawFormat = newRawFormat;
@@ -714,11 +731,17 @@ void playlistItemRawFile::updateVideoHandlerControls()
     delete childWidget;
 
   delete this->videoHandlerControlsWidget->layout();
+  if (!this->video)
+    return;
+
   this->videoHandlerControlsWidget->setLayout(this->video->createVideoHandlerControls());
 }
 
 ValuePairListSets playlistItemRawFile::getPixelValues(const QPoint &pixelPos, int frameIdx)
 {
+  if (!this->video)
+    return {};
+
   return ValuePairListSets((rawFormat == video::RawFormat::YUV) ? "YUV" : "RGB",
                            video->getPixelValues(pixelPos, frameIdx));
 }
@@ -743,9 +766,12 @@ void playlistItemRawFile::getSupportedFileExtensions(QStringList &allExtensions,
 void playlistItemRawFile::reloadItemSource()
 {
   // Reopen the file
-  this->dataSource.openFile(this->properties().name.toStdString());
+  this->dataSource.openFile(this->properties().name);
   if (!this->dataSource.isOk())
     // Opening the file failed.
+    return;
+
+  if (!this->video)
     return;
 
   this->video->invalidateAllBuffers();

@@ -77,6 +77,26 @@ QString pathToQString(const std::filesystem::path &filePath)
 #endif
 }
 
+std::string pathToUtf8String(const std::filesystem::path &filePath)
+{
+  return pathToQString(filePath).toStdString();
+}
+
+QString pathToQFileQString(const std::filesystem::path &filePath)
+{
+  auto filePathString = pathToQString(filePath);
+#ifdef Q_OS_WIN
+  const auto extendedUncPrefix = QStringLiteral(R"(\\?\UNC\)");
+  if (filePathString.startsWith(extendedUncPrefix))
+    return QStringLiteral(R"(\\)") + filePathString.mid(extendedUncPrefix.size());
+
+  const auto extendedPathPrefix = QStringLiteral(R"(\\?\)");
+  if (filePathString.startsWith(extendedPathPrefix))
+    return filePathString.mid(extendedPathPrefix.size());
+#endif
+  return filePathString;
+}
+
 std::filesystem::path makeAbsolutePath(const std::filesystem::path &filePath)
 {
   try
@@ -157,7 +177,7 @@ bool FileSource::openFile(const std::filesystem::path &filePath)
 {
   const auto absolutePath       = makeAbsolutePath(filePath);
   const auto accessFilePath     = getPathForFileAccess(absolutePath);
-  const auto accessFilePathQStr = pathToQString(accessFilePath);
+  const auto accessFilePathQStr = pathToQFileQString(accessFilePath);
 
   if (!std::filesystem::is_regular_file(accessFilePath))
     return false;
@@ -223,7 +243,7 @@ std::vector<InfoItem> FileSource::getFileInfoList() const
 
   std::vector<InfoItem> infoList;
 
-  infoList.emplace_back("File Path", this->fullFilePath.string());
+  infoList.emplace_back("File Path", pathToUtf8String(this->fullFilePath));
 #if QT_VERSION < QT_VERSION_CHECK(5, 10, 0)
   const auto createdtime = this->fileInfo.created().toString("yyyy-MM-dd hh:mm:ss");
 #else
@@ -250,7 +270,7 @@ std::optional<int64_t> FileSource::getFileSize() const
     const auto size = std::filesystem::file_size(this->filePathForAccess);
     return static_cast<int64_t>(size);
   }
-  catch (const std::filesystem::filesystem_error &e)
+  catch (const std::filesystem::filesystem_error &)
   {
     return {};
   }
@@ -258,7 +278,7 @@ std::optional<int64_t> FileSource::getFileSize() const
 
 std::string FileSource::getAbsoluteFilePath() const
 {
-  return this->isFileOpened ? this->fullFilePath.string() : "";
+  return this->isFileOpened ? pathToUtf8String(this->fullFilePath) : "";
 }
 
 QString FileSource::getAbsoluteFilePathQString() const
@@ -307,13 +327,13 @@ void FileSource::clearFileCache()
   QMutexLocker locker(&this->readMutex);
   this->srcFile.close();
 
-  LPCWSTR file = this->fullFilePath.wstring().c_str();
-  LPCWSTR accessFile = this->activeReadPath.wstring().c_str();
-  HANDLE  hFile =
-      CreateFile(accessFile, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
-  CloseHandle(hFile);
+  const auto accessFile = this->activeReadPath.wstring();
+  HANDLE     hFile =
+      CreateFile(accessFile.c_str(), GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, NULL);
+  if (hFile != INVALID_HANDLE_VALUE)
+    CloseHandle(hFile);
 
-  QString qstr = pathToQString(this->activeReadPath);
+  QString qstr = pathToQFileQString(this->activeReadPath);
   this->srcFile.setFileName(qstr);
   this->srcFile.open(QIODevice::ReadOnly);
 #endif
@@ -478,7 +498,7 @@ bool FileSource::syncSlowLoadCacheWithSource()
     {
       if (wasReadingFromCache)
       {
-        this->srcFile.setFileName(pathToQString(this->activeReadPath));
+        this->srcFile.setFileName(pathToQFileQString(this->activeReadPath));
         this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
         if (this->isFileOpened && oldPosition >= 0)
           this->srcFile.seek(oldPosition);
@@ -490,7 +510,7 @@ bool FileSource::syncSlowLoadCacheWithSource()
   {
     if (wasReadingFromCache)
     {
-      this->srcFile.setFileName(pathToQString(this->activeReadPath));
+      this->srcFile.setFileName(pathToQFileQString(this->activeReadPath));
       this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
       if (this->isFileOpened && oldPosition >= 0)
         this->srcFile.seek(oldPosition);
@@ -500,7 +520,7 @@ bool FileSource::syncSlowLoadCacheWithSource()
 
   if (wasReadingFromCache)
   {
-    this->srcFile.setFileName(pathToQString(cacheAccessPath));
+    this->srcFile.setFileName(pathToQFileQString(cacheAccessPath));
     this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
     if (this->isFileOpened && oldPosition >= 0)
       this->srcFile.seek(oldPosition);
@@ -513,7 +533,7 @@ bool FileSource::switchReadSource(const std::filesystem::path &newReadPath)
 {
   QMutexLocker locker(&this->readMutex);
 
-  const auto newReadPathQStr = pathToQString(newReadPath);
+  const auto newReadPathQStr = pathToQFileQString(newReadPath);
   if (newReadPathQStr.isEmpty())
     return false;
 
@@ -524,7 +544,7 @@ bool FileSource::switchReadSource(const std::filesystem::path &newReadPath)
   this->srcFile.setFileName(newReadPathQStr);
   if (!this->srcFile.open(QIODevice::ReadOnly))
   {
-    this->srcFile.setFileName(pathToQString(fallbackPath));
+    this->srcFile.setFileName(pathToQFileQString(fallbackPath));
     this->isFileOpened = this->srcFile.open(QIODevice::ReadOnly);
     if (this->isFileOpened && oldPosition >= 0)
       this->srcFile.seek(oldPosition);

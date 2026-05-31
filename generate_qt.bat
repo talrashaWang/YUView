@@ -3,20 +3,31 @@ setlocal EnableExtensions
 
 pushd "%~dp0" >nul
 
+set "QMAKE_EXE=c:\Qt\5.15.2\msvc2019_64\bin\qmake.exe"
 set "QT_DEPLOY_EXE=c:\Qt\5.15.2\msvc2019_64\bin\windeployqt.exe"
-set "BUILD_DIR=build\Desktop_Qt_5_15_2_MSVC2019_64bit-Release\YUViewApp"
-set "SOURCE_EXE=%BUILD_DIR%\YUView.exe"
+set "VCVARS64_BAT=C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvars64.bat"
+set "BUILD_ROOT=build\Desktop_Qt_5_15_2_MSVC2019_64bit-Release"
+set "BUILD_APP_DIR=%BUILD_ROOT%\YUViewApp"
+set "SOURCE_EXE=%BUILD_APP_DIR%\YUView.exe"
 set "ARTIFACT_ROOT=artifacts"
+
+if not exist "%QMAKE_EXE%" (
+	echo qmake not found: %QMAKE_EXE%
+	goto :error
+)
 
 if not exist "%QT_DEPLOY_EXE%" (
 	echo windeployqt not found: %QT_DEPLOY_EXE%
 	goto :error
 )
 
-if not exist "%SOURCE_EXE%" (
-	echo Built executable not found: %SOURCE_EXE%
-	goto :error
-)
+if exist "%VCVARS64_BAT%" goto :vcvars_found
+echo Visual Studio environment script not found: %VCVARS64_BAT%
+goto :error
+:vcvars_found
+
+call :build_app
+if errorlevel 1 goto :error
 
 for /f %%I in ('git rev-parse --short HEAD 2^>nul') do set "GIT_SHORT_HASH=%%I"
 if not defined GIT_SHORT_HASH (
@@ -64,6 +75,41 @@ if errorlevel 1 goto :error
 echo Export completed.
 echo Package: %ZIP_FILE%
 goto :done
+
+:build_app
+echo Preparing Visual Studio build environment...
+call "%VCVARS64_BAT%"
+if errorlevel 1 exit /b 1
+
+if not exist "%BUILD_ROOT%" mkdir "%BUILD_ROOT%"
+if errorlevel 1 exit /b 1
+
+pushd "%BUILD_ROOT%" >nul
+
+if not exist "Makefile" (
+	echo Generating Qt Makefile...
+	"%QMAKE_EXE%" -o Makefile "%CD%\..\..\YUView.pro" -spec win32-msvc "CONFIG+=qtquickcompiler"
+	if errorlevel 1 (
+		popd >nul
+		exit /b 1
+	)
+)
+
+echo Building YUViewApp...
+nmake sub-YUViewApp
+if errorlevel 1 (
+	popd >nul
+	exit /b 1
+)
+
+popd >nul
+
+if not exist "%SOURCE_EXE%" (
+	echo Built executable not found: %SOURCE_EXE%
+	exit /b 1
+)
+
+exit /b 0
 
 :copy_if_exists
 for %%F in (%~1) do (

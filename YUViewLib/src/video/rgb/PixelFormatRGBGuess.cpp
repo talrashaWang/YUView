@@ -101,6 +101,7 @@ std::optional<PixelFormatRGB> checkForPixelFormatIndicatorInName(
                                               {10, "10"},
                                               {12, "12"},
                                               {16, "16"},
+                                              {8, "24"},
                                               {16, "64"},
                                               {16, "48"},
                                               {32, "32"},

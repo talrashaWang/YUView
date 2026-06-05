@@ -63,9 +63,9 @@ GuessedFrameFormat guessFrameSizeFPSAndBitDepthFromName(const std::string &name)
   // Something_2160x1440_60Hz_8_more.yuv Second matches Something_2160x1440_60_more.yuv or
   // Something_2160x1440_60.yuv Thirs matches Something_2160x1440_more.yuv or
   // Something_2160x1440.yuv
-  const auto REGEXP_LIST = {"([0-9]+)(?:x|\\*)([0-9]+)_([0-9]+)(?:hz)?_([0-9]+)b?[\\._]",
-                            "([0-9]+)(?:x|\\*)([0-9]+)_([0-9]+)(?:hz)?[\\._]",
-                            "([0-9]+)(?:x|\\*)([0-9]+)[\\._]"};
+  const auto REGEXP_LIST = {"([0-9]+)(?:x|\\*)([0-9]+)_([0-9]+)(?:hz)?_([0-9]+)b?[\\._-]",
+                            "([0-9]+)(?:x|\\*)([0-9]+)_([0-9]+)(?:hz)?[\\._-]",
+                            "([0-9]+)(?:x|\\*)([0-9]+)[\\._-]"};
 
   for (const auto &regExpStr : REGEXP_LIST)
   {

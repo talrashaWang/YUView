@@ -63,23 +63,31 @@ namespace
 {
 
 using RenderValue = std::tuple<unsigned char, unsigned char, unsigned char>;
-RenderValue convertDeltaToRenderValue(const rgba_t &delta,
+Delta subtract(const rgba_t &lhs, const rgba_t &rhs)
+{
+  return {static_cast<int64_t>(lhs.R) - static_cast<int64_t>(rhs.R),
+          static_cast<int64_t>(lhs.G) - static_cast<int64_t>(rhs.G),
+          static_cast<int64_t>(lhs.B) - static_cast<int64_t>(rhs.B),
+          static_cast<int64_t>(lhs.A) - static_cast<int64_t>(rhs.A)};
+}
+
+RenderValue convertDeltaToRenderValue(const Delta &delta,
                                       const bool    markDifference,
                                       const int     amplificationFactor)
 {
   if (markDifference)
   {
-    const auto r = (delta.r == 0) ? 0 : 255;
-    const auto g = (delta.g == 0) ? 0 : 255;
-    const auto b = (delta.b == 0) ? 0 : 255;
+    const auto r = (delta.R == 0) ? 0 : 255;
+    const auto g = (delta.G == 0) ? 0 : 255;
+    const auto b = (delta.B == 0) ? 0 : 255;
     return {r, g, b};
   }
   else
   {
-    const auto r = functions::clip(128 + delta.r * amplificationFactor, 0, 255);
-    const auto g = functions::clip(128 + delta.g * amplificationFactor, 0, 255);
-    const auto b = functions::clip(128 + delta.b * amplificationFactor, 0, 255);
-    return {r, g, b};
+    const auto r = functions::clip<int64_t>(128 + delta.R * amplificationFactor, 0, 255);
+    const auto g = functions::clip<int64_t>(128 + delta.G * amplificationFactor, 0, 255);
+    const auto b = functions::clip<int64_t>(128 + delta.B * amplificationFactor, 0, 255);
+    return {static_cast<unsigned char>(r), static_cast<unsigned char>(g), static_cast<unsigned char>(b)};
   }
 }
 
@@ -111,7 +119,7 @@ calculateDifferencePredefinedPixelFormat(const InputFrameParameters &frame1,
     const auto rgb1 = extractRGB565Value(rawData1, endianness);
     const auto rgb2 = extractRGB565Value(rawData2, endianness);
 
-    const auto delta = rgb1 - rgb2;
+    const auto delta = subtract(rgb1, rgb2);
 
     sse.addSample(delta);
 
@@ -144,7 +152,7 @@ rgba_t getRGBAndConvertEndianness(const DataPointers<T> dataPointers, const Endi
     b = swapBytesEndianness<bitDepth>(b);
   }
 
-  return rgba_t({.r = static_cast<int>(r), .g = static_cast<int>(g), .b = static_cast<int>(b)});
+  return rgba_t({static_cast<unsigned>(r), static_cast<unsigned>(g), static_cast<unsigned>(b), 255});
 }
 
 template <typename T>
@@ -170,14 +178,14 @@ std::pair<QImage, MSE> calculateDifferenceAndMSE(const InputFrameParameters &fra
 
   unsigned char *restrict dst = outputImage.bits();
   const auto offsetToNextValue =
-    (pixelFormat.getDataLayout() == DataLayout::Planar ? 1 : pixelFormat.getNrChannels());
+    (pixelFormat.getDataLayout() == DataLayout::Planar ? 1 : pixelFormat.nrChannels());
 
   for (unsigned i = 0; i < frameSize.width * frameSize.height; ++i)
   {
     const auto rgb1 = getRGBAndConvertEndianness(dataPointers1, pixelFormat.getEndianness());
     const auto rgb2 = getRGBAndConvertEndianness(dataPointers2, pixelFormat.getEndianness());
 
-    const auto delta = rgb1 - rgb2;
+    const auto delta = subtract(rgb1, rgb2);
 
     sse.addSample(delta);
 
@@ -209,11 +217,11 @@ std::pair<QImage, MSE> calculateDifferenceAndMSE(const InputFrameParameters &fra
                                                     amplificationFactor,
                                                     markDifference);
 
-  if (pixelFormat.getBitsPerComponent() == 8)
+  if (pixelFormat.getBitsPerSample() == 8)
     return calculateDifferenceAndMSE<uint8_t>(
       frame1, frame2, pixelFormat, amplificationFactor, markDifference);
 
-  if (pixelFormat.getBitsPerComponent() <= 16)
+  if (pixelFormat.getBitsPerSample() <= 16)
     return calculateDifferenceAndMSE<uint16_t>(
       frame1, frame2, pixelFormat, amplificationFactor, markDifference);
 

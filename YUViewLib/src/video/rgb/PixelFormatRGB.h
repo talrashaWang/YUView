@@ -36,6 +36,7 @@
 #include <common/Typedef.h>
 #include <video/PixelFormat.h>
 
+#include <optional>
 #include <string>
 
 namespace video::rgb
@@ -143,6 +144,11 @@ constexpr EnumMapper<AlphaMode, 3> AlphaModeMapper = {std::make_pair(AlphaMode::
                                                       std::make_pair(AlphaMode::First, "First"),
                                                       std::make_pair(AlphaMode::Last, "Last")};
 
+enum class PredefinedPixelFormat
+{
+  RGB565
+};
+
 // This class defines a specific RGB format with all properties like order of R/G/B, bitsPerValue,
 // planarity...
 class PixelFormatRGB
@@ -151,6 +157,8 @@ public:
   // The default constructor (will create an "Unknown Pixel Format")
   PixelFormatRGB() = default;
   PixelFormatRGB(const std::string &name);
+  PixelFormatRGB(PredefinedPixelFormat predefinedPixelFormat,
+                 Endianness            endianness = Endianness::Little);
   PixelFormatRGB(unsigned     bitsPerSample,
                  DataLayout   dataLayout,
                  ChannelOrder channelOrder,
@@ -167,7 +175,12 @@ public:
   DataLayout   getDataLayout() const { return this->dataLayout; }
   ChannelOrder getChannelOrder() const { return this->channelOrder; }
   Endianness   getEndianess() const { return this->endianness; }
+  Endianness   getEndianness() const { return this->endianness; }
   SampleType   getSampleType() const { return this->sampleType; }
+  std::optional<PredefinedPixelFormat> getPredefinedPixelFormat() const
+  {
+    return this->predefinedPixelFormat;
+  }
 
   void setBitsPerSample(unsigned bitsPerSample) { this->bitsPerSample = bitsPerSample; }
   void setDataLayout(DataLayout dataLayout) { this->dataLayout = dataLayout; }
@@ -190,6 +203,7 @@ private:
   AlphaMode    alphaMode{AlphaMode::None};
   Endianness   endianness{Endianness::Little};
   SampleType   sampleType{SampleType::Integer};
+  std::optional<PredefinedPixelFormat> predefinedPixelFormat{};
 };
 
 } // namespace video::rgb

@@ -59,16 +59,24 @@ struct MSE
   }
 };
 
+struct Delta
+{
+  int64_t R{};
+  int64_t G{};
+  int64_t B{};
+  int64_t A{};
+};
+
 // Sum of Squared Errors
 class SSE
 {
 public:
-  void addSample(const rgba_t &delta)
+  void addSample(const Delta &delta)
   {
-    this->r += delta.r * delta.r;
-    this->g += delta.g * delta.g;
-    this->b += delta.b * delta.b;
-    this->a += delta.a * delta.a;
+    this->r += delta.R * delta.R;
+    this->g += delta.G * delta.G;
+    this->b += delta.B * delta.B;
+    this->a += delta.A * delta.A;
     ++this->nrSamples;
   }
 

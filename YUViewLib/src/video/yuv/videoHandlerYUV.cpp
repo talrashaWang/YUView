@@ -3266,16 +3266,16 @@ void videoHandlerYUV::updateFloatRangeControls()
  * If a second frame handler is provided, the difference values from that item will be returned.
  */
 QStringPairList videoHandlerYUV::getPixelValues(const QPoint &pixelPos,
-                                                int           frameIdx,
-                                                FrameHandler *item2,
-                                                const int     frameIdx1)
+                                                 int           frameIdx,
+                                                 const FrameHandler *const item2,
+                                                 const int     frameIdx1) const
 {
   QStringPairList values;
 
   const int formatBase = settings.value("ShowPixelValuesHex").toBool() ? 16 : 10;
   if (item2 != nullptr)
   {
-    videoHandlerYUV *yuvItem2 = dynamic_cast<videoHandlerYUV *>(item2);
+    const videoHandlerYUV *yuvItem2 = dynamic_cast<const videoHandlerYUV *>(item2);
     if (yuvItem2 == nullptr)
       // The given item is not a YUV source. We cannot compare YUV values to non YUV values.
       // Call the base class comparison function to compare the items using the RGB values.
@@ -3742,15 +3742,18 @@ void videoHandlerYUV::setFormatFromCorrelation(const QByteArray &rawYUVData, int
   }
 }
 
-bool videoHandlerYUV::setFormatFromString(QString format)
+bool videoHandlerYUV::setFormatFromString(const std::string_view format)
 {
-  DEBUG_YUV("videoHandlerYUV::setFormatFromString " << format << "\n");
+  const auto formatString = std::string(format);
+  const auto formatText   = QString::fromStdString(formatString);
+  DEBUG_YUV("videoHandlerYUV::setFormatFromString " << formatText << "\n");
 
-  auto split = format.split(";");
+  auto split = formatText.split(";");
   if (split.length() != 4 || split[2] != "YUV")
     return false;
 
-  if (!FrameHandler::setFormatFromString(split[0] + ";" + split[1]))
+  const auto frameFormat = (split[0] + ";" + split[1]).toStdString();
+  if (!FrameHandler::setFormatFromString(frameFormat))
     return false;
 
   auto fmt = PixelFormatYUV(split[3].toStdString());

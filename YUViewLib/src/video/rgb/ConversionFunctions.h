@@ -63,7 +63,7 @@ DataPointers<T> calculatePointersToStartOfComponents(const QByteArray     &rawFr
     throw std::invalid_argument("Pixel format must be valid");
   if (!frameSize)
     throw std::invalid_argument("Frame size must be valid");
-  if (rawFrameData.size() < pixelFormat.getBytesPerFrame(frameSize))
+  if (rawFrameData.size() < pixelFormat.bytesPerFrame(frameSize))
     throw std::invalid_argument("Raw frame data too small");
 
   const auto posR = pixelFormat.getChannelPosition(Channel::Red);
@@ -76,12 +76,12 @@ DataPointers<T> calculatePointersToStartOfComponents(const QByteArray     &rawFr
   {
     const auto offsetToNextPlane = frameSize.width * frameSize.height;
 
-    return {.r = castDataPointer + (posR * offsetToNextPlane),
-            .g = castDataPointer + (posG * offsetToNextPlane),
-            .b = castDataPointer + (posB * offsetToNextPlane)};
+    return {castDataPointer + (posR * offsetToNextPlane),
+            castDataPointer + (posG * offsetToNextPlane),
+            castDataPointer + (posB * offsetToNextPlane)};
   }
 
-  return {.r = castDataPointer + posR, .g = castDataPointer + posG, .b = castDataPointer + posB};
+  return {castDataPointer + posR, castDataPointer + posG, castDataPointer + posB};
 }
 
 inline rgba_t extractRGB565Value(const unsigned char *data, const Endianness endianness)
@@ -98,7 +98,7 @@ inline rgba_t extractRGB565Value(const unsigned char *data, const Endianness end
   const int g = ((value & 0b00000111'11100000) >> 5);
   const int b = (value & 0b00000000'00011111);
 
-  return {r, g, b, 255};
+  return {static_cast<unsigned>(r), static_cast<unsigned>(g), static_cast<unsigned>(b), 255};
 }
 
 } // namespace video::rgb

@@ -82,7 +82,7 @@ public:
   // Get the number of bytes for one RGB frame with the current format
   virtual int64_t getBytesPerFrame() const override
   {
-    return this->srcPixelFormat.getBytesPerFrame(this->frameSize);
+    return this->srcPixelFormat.bytesPerFrame(this->frameSize);
   }
 
   // Try to guess and set the format (frameSize/srcPixelFormat) from the raw RGB data.
@@ -102,9 +102,9 @@ public:
   void updateFloatRangeControls();
 
   // Get the name of the currently selected RGB pixel format
-  virtual std::optional<std::string> getRawRGBPixelFormatName() const
+  virtual QString getRawRGBPixelFormatName() const
   {
-    return this->srcPixelFormat.getName();
+    return QString::fromStdString(this->srcPixelFormat.getName());
   }
   bool saveRawFrame(const QString &filePath, int frameIndex);
   // Set the current raw format and update the control. Only emit a signalHandlerChanged signal

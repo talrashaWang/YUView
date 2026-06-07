@@ -224,10 +224,10 @@ void decoderFFmpeg::copyCurImageToBuffer()
   else if (this->rawFormat == video::RawFormat::RGB)
   {
     const auto pixFmt           = this->getRGBPixelFormat();
-    const auto nrBytesPerSample = pixFmt.getBitsPerComponent() <= 8 ? 1 : 2;
+    const auto nrBytesPerSample = pixFmt.bytesPerSample();
     const auto nrBytesPerComponent =
       this->frameSize.width * this->frameSize.height * nrBytesPerSample;
-    const auto nrBytes = nrBytesPerComponent * pixFmt.getNrChannels();
+    const auto nrBytes = nrBytesPerComponent * pixFmt.nrChannels();
 
     // Is the output big enough?
     if (auto c = functions::clipToUnsigned(this->currentOutputBuffer.capacity()); c < nrBytes)
@@ -257,7 +257,7 @@ void decoderFFmpeg::copyCurImageToBuffer()
     else
     {
       // We only need to iterate over the image once and copy all values per line at once (RGB(A))
-      const auto wDst        = this->frameSize.width * nrBytesPerSample * pixFmt.getNrChannels();
+      const auto wDst        = this->frameSize.width * nrBytesPerSample * pixFmt.nrChannels();
       auto       src         = frame.getData(0);
       const auto srcLinesize = frame.getLineSize(0);
       for (unsigned y = 0; y < hDst; y++)

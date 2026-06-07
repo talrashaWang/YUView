@@ -5,7 +5,7 @@ TEMPLATE = lib
 
 CONFIG += staticlib
 CONFIG -= debug_and_release
-CONFIG += c++20
+CONFIG += c++17
 
 INCLUDEPATH += \
     ../../googletest/googletest/include

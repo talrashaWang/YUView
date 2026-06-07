@@ -57,10 +57,26 @@ PixelFormatRGB::PixelFormatRGB(unsigned     bitsPerSample,
 {
 }
 
+PixelFormatRGB::PixelFormatRGB(PredefinedPixelFormat predefinedPixelFormat, Endianness endianness)
+    : bitsPerSample(8), endianness(endianness), predefinedPixelFormat(predefinedPixelFormat)
+{
+}
+
 PixelFormatRGB::PixelFormatRGB(const std::string &name)
 {
   if (name != "Unknown Pixel Format")
   {
+    if (name == "RGB565" || name == "RGB565 LE")
+    {
+      *this = PixelFormatRGB(PredefinedPixelFormat::RGB565);
+      return;
+    }
+    if (name == "RGB565 BE")
+    {
+      *this = PixelFormatRGB(PredefinedPixelFormat::RGB565, Endianness::Big);
+      return;
+    }
+
     static const std::regex expr(
         "^(A?[A-Z]{3}A?) ([0-9]{1,2})bit(?: (planar))?(?: (BE))?(?: (u32|float))?$");
     std::smatch match;
@@ -97,6 +113,8 @@ PixelFormatRGB::PixelFormatRGB(const std::string &name)
 
 bool PixelFormatRGB::isValid() const
 {
+  if (this->predefinedPixelFormat)
+    return true;
   if (this->sampleType == SampleType::Float32)
     return this->bitsPerSample == 32;
   if (this->sampleType == SampleType::UInt32)
@@ -118,6 +136,9 @@ std::string PixelFormatRGB::getName() const
 {
   if (!this->isValid())
     return "Unknown Pixel Format";
+
+  if (this->predefinedPixelFormat == PredefinedPixelFormat::RGB565)
+    return this->endianness == Endianness::Big ? "RGB565 BE" : "RGB565";
 
   std::string name;
   if (this->alphaMode == AlphaMode::First)
@@ -148,6 +169,10 @@ std::size_t PixelFormatRGB::bytesPerSample() const
  */
 std::size_t PixelFormatRGB::bytesPerFrame(Size frameSize) const
 {
+  if (this->predefinedPixelFormat == PredefinedPixelFormat::RGB565)
+    return frameSize.isValid() ? std::size_t(frameSize.height) * std::size_t(frameSize.width) * 2
+                               : 0;
+
   const auto bpsValid = this->bitsPerSample >= 8 && this->bitsPerSample <= 32;
   if (!bpsValid || !frameSize.isValid())
     return 0;

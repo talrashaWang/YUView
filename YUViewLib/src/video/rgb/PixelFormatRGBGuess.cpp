@@ -240,7 +240,7 @@ PixelFormatRGB guessPixelFormatFromSizeAndName(const GuessedFrameFormat &guessed
           filename, frameSize, fileSize, guessedFrameFormat.bitDepth))
     return *pixelFormat;
 
-  if (const auto pixelFormat =
+  if (const auto pixelFormat = checkForPixelFormatIndicatorInFileExtension(
           filename, frameSize, fileSize, guessedFrameFormat.bitDepth))
     return *pixelFormat;
 

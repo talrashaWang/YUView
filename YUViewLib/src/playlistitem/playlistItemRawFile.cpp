@@ -134,7 +134,9 @@ playlistItemRawFile::playlistItemRawFile(const QString &rawFilePath,
   QFileInfo  fi(rawFilePath);
   const auto ext = fi.suffix().toLower();
   auto pixelFormatFromMemory = itemMemoryHandler::itemMemoryGetFormat(rawFilePath);
-  this->rawFormat = determineRawFormat(ext, fmt, pixelFormatFromMemory);
+  const auto storedFormat =
+    pixelFormatFromMemory ? QString::fromStdString(*pixelFormatFromMemory) : QString();
+  this->rawFormat = determineRawFormat(ext, fmt, storedFormat);
   this->video     = createVideoHandler(this->rawFormat);
   Q_ASSERT_X(this->video, Q_FUNC_INFO, "No video handler for the raw file format found.");
   if (!this->video)

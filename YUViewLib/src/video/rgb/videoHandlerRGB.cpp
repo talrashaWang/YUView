@@ -32,6 +32,7 @@
 
 #include "videoHandlerRGB.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QFile>
@@ -252,16 +253,16 @@ unsigned videoHandlerRGB::getCachingFrameSize() const
 }
 
 QStringPairList videoHandlerRGB::getPixelValues(const QPoint &pixelPos,
-                                                int           frameIdx,
-                                                FrameHandler *item2,
-                                                const int     frameIdx1)
+                                                 int           frameIdx,
+                                                 const FrameHandler *const item2,
+                                                 const int     frameIdx1) const
 {
   QStringPairList values;
 
   const int formatBase = settings.value("ShowPixelValuesHex").toBool() ? 16 : 10;
   if (item2 != nullptr)
   {
-    auto rgbItem2 = dynamic_cast<videoHandlerRGB *>(item2);
+    auto rgbItem2 = dynamic_cast<const videoHandlerRGB *>(item2);
     if (rgbItem2 == nullptr)
       // The second item is not a videoHandlerRGB. Get the values from the FrameHandler.
       return FrameHandler::getPixelValues(pixelPos, frameIdx, item2, frameIdx1);
@@ -308,15 +309,26 @@ void videoHandlerRGB::setFormatFromCorrelation(const QByteArray &, int64_t)
 { /* TODO */
 }
 
-bool videoHandlerRGB::setFormatFromString(QString format)
+std::optional<std::string> videoHandlerRGB::getFormatAsString() const
 {
-  DEBUG_RGB("videoHandlerRGB::setFormatFromString " << format << "\n");
+  const auto frameFormat = FrameHandler::getFormatAsString();
+  if (!frameFormat)
+    return {};
+  return *frameFormat + ";RGB;" + this->srcPixelFormat.getName();
+}
 
-  auto split = format.split(";");
+bool videoHandlerRGB::setFormatFromString(const std::string_view format)
+{
+  const auto formatString = std::string(format);
+  const auto formatText   = QString::fromStdString(formatString);
+  DEBUG_RGB("videoHandlerRGB::setFormatFromString " << formatText << "\n");
+
+  auto split = formatText.split(";");
   if (split.length() != 4 || split[2] != "RGB")
     return false;
 
-  if (!FrameHandler::setFormatFromString(split[0] + ";" + split[1]))
+  const auto frameFormat = (split[0] + ";" + split[1]).toStdString();
+  if (!FrameHandler::setFormatFromString(frameFormat))
     return false;
 
   auto fmt = PixelFormatRGB(split[3].toStdString());

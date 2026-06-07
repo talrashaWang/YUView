@@ -120,20 +120,22 @@ std::string formatSubsamplingWithColons(const Subsampling &subsampling)
   return s.str();
 }
 
-PixelFormatYUV::PixelFormatYUV(const std::string &name)
+PixelFormatYUV::PixelFormatYUV(const std::string_view name)
 {
+  const auto nameString = std::string(name);
+
   if (auto predefinedFormat = PredefinedPixelFormatMapper.getValue(name))
   {
     if (*predefinedFormat == PredefinedPixelFormat::V210)
       this->predefinedPixelFormat = predefinedFormat;
   }
 
-    std::regex strExpr(
+  std::regex strExpr(
       "([YUVA]{3,6}(?:\\(IL\\))?) (4:[4210]{1}:[4210]{1}) ([0-9]{1,2})-bit(?: (u32|float))?"
       "[ ]?([BL]{1}E)?[ ]?(packed-B|packed)?[ ]?(Cx[0-9]+)?[ ]?(Cy[0-9]+)?");
 
   std::smatch sm;
-  if (!std::regex_match(name, sm, strExpr))
+  if (!std::regex_match(nameString, sm, strExpr))
     return;
 
   try

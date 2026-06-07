@@ -86,13 +86,11 @@ if errorlevel 1 exit /b 1
 
 pushd "%BUILD_ROOT%" >nul
 
-if not exist "Makefile" (
-	echo Generating Qt Makefile...
-	"%QMAKE_EXE%" -o Makefile "%CD%\..\..\YUView.pro" -spec win32-msvc "CONFIG+=qtquickcompiler"
-	if errorlevel 1 (
-		popd >nul
-		exit /b 1
-	)
+echo Generating Qt Makefile...
+"%QMAKE_EXE%" -o Makefile "%CD%\..\..\YUView.pro" -spec win32-msvc "CONFIG+=qtquickcompiler"
+if errorlevel 1 (
+	popd >nul
+	exit /b 1
 )
 
 echo Building YUViewApp...

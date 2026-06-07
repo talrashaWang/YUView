@@ -34,6 +34,9 @@
 
 #include <QString>
 
+#include <optional>
+#include <string>
+
 namespace itemMemoryHandler
 {
 
